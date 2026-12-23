@@ -1,0 +1,70 @@
+// Code for version 2. `dart fix` has to turn it into version_2.dart.expect.
+import 'package:flutter/widgets.dart';
+import 'package:morphable_shape/morphable_shape.dart';
+
+const border = DynamicBorderSide(width: 2);
+final path = DynamicPath(size: const Size(100, 100), nodes: []);
+const direction = ShapeSide.right;
+
+final shapes = [
+  ArcShapeBorder(edge: ShapeSide.right, side: border, isOutward: true),
+  ArrowShapeBorder(edge: ShapeSide.right, side: border),
+  BubbleShapeBorder(edge: direction, side: border, cornerRadius: 12),
+  TrapezoidShapeBorder(edge: ShapeSide.right, side: border),
+  CircleShapeBorder(side: border),
+  PathShapeBorder(path: path, side: border),
+  PolygonShapeBorder(sides: 6, side: border),
+  RectangleShapeBorder(side: border),
+  StarShapeBorder(corners: 5, side: border),
+  TriangleShapeBorder(side: border),
+];
+
+final others = [
+  // Only one of them.
+  ArcShapeBorder(side: border),
+  ArrowShapeBorder(side: border),
+  BubbleShapeBorder(side: border),
+  BubbleShapeBorder(cornerRadius: 12),
+  TrapezoidShapeBorder(side: border),
+  // These are for version 3 already.
+  BubbleShapeBorder(side: border, cornerRadius: 12),
+  BubbleShapeBorder(edge: ShapeSide.right, side: border),
+  BubbleShapeBorder(edge: ShapeSide.right, side: border, cornerRadius: 12),
+];
+
+final copies = [
+  const ArcShapeBorder().copyWith(edge: ShapeSide.right, side: border),
+  const ArrowShapeBorder().copyWith(side: border),
+  const BubbleShapeBorder().copyWith(side: border, cornerRadius: 12),
+  const TrapezoidShapeBorder().copyWith(side: border),
+  const CircleShapeBorder().copyWith(side: border),
+  PathShapeBorder(path: path).copyWith(side: border),
+  const PolygonShapeBorder().copyWith(side: border),
+  const RectangleShapeBorder().copyWith(side: border),
+  const StarShapeBorder().copyWith(side: border),
+  const TriangleShapeBorder().copyWith(side: border),
+];
+
+final widths = [
+  const ArcShapeBorder().side.width,
+  const ArrowShapeBorder().side.width,
+  const BubbleShapeBorder().side.width,
+  const TrapezoidShapeBorder().side.width,
+  const CircleShapeBorder().side.width,
+  PathShapeBorder(path: path).side.width,
+  const PolygonShapeBorder().side.width,
+  const RectangleShapeBorder().side.width,
+  const StarShapeBorder().side.width,
+  const TriangleShapeBorder().side.width,
+];
+
+final radius = BorderRadius.all(Radius.circular(12));
+
+final tween = MorphableShapeBorderTween(
+  end: const CircleShapeBorder(),
+);
+
+final widget = AnimatedDecoratedShadowedShape(
+  duration: const Duration(seconds: 1),
+  shape: const CircleShapeBorder(),
+);

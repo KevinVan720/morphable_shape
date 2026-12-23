@@ -1,5 +1,5 @@
 name: flutter_shape_editor
-description: An online editor for editing various Flutter shapes and morph between them.
+description: Shows the shapes of morphable_shape, and lets you edit them.
 publish_to: none
 
 version: 1.0.0+1
@@ -10,18 +10,15 @@ environment:
 dependencies:
   flutter:
     sdk: flutter
-  dimension: ^0.2.0
-  flutter_class_parser: ^0.2.5
   morphable_shape:
     path: ../
 
 dev_dependencies:
   flutter_test:
     sdk: flutter
-  flutter_lints: ^6.0.0
+  flutter_lints: ">=5.0.0 <7.0.0"
 
 flutter:
   uses-material-design: true
   assets:
     - assets/images/Icon-512.png
-    - assets/images/Icon-192.png

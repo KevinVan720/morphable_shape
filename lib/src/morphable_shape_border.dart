@@ -1,221 +1,114 @@
-import 'dart:ui' show PathMetric;
+import 'package:flutter/foundation.dart';
+import 'package:flutter/painting.dart';
+import 'package:morphable_shape/src/dynamic_path/dynamic_path.dart';
+import 'package:morphable_shape/src/morph/shape_outline.dart';
+import 'package:morphable_shape/src/shape_borders/morph.dart';
+import 'package:morphable_shape/src/ui_data_classes/dynamic_border_side.dart';
+import 'package:morphable_shape/src/utils/scaled_side.dart';
 
-import 'package:morphable_shape/src/common_includes.dart';
-import 'package:morphable_shape/src/dynamic_path/border_paths.dart';
-
-///The base class for various shape borders implemented in this package
-///should be serializable/deserializable
-///generate a DynamicPath instance with all the control points, then convert to a Path
+/// The base class of all shapes of this package.
 ///
-///The dynamic paths are generated in the local coordinate space of the shape,
-///i.e. [generateOuterDynamicPath] and [generateInnerDynamicPath] are called
-///with a rect located at the origin. The paths are shifted to the final rect
-///when they are converted to [Path]s.
-abstract class MorphableShapeBorder extends ShapeBorder {
-  const MorphableShapeBorder();
+/// They fit wherever Flutter takes a [ShapeBorder] or an [OutlinedBorder], and
+/// morph into any other shape: when a widget of Flutter animates its shape, with
+/// [ShapeBorder.lerp], or with a `MorphableShapeBorderTween`.
+///
+/// Sizes are in pixels. What goes from 0 to 1 instead has a name that ends in
+/// "Fraction".
+///
+/// To write a shape of your own, extend this class and describe the outline:
+///
+/// ```dart
+/// class HouseShapeBorder extends MorphableShapeBorder {
+///   const HouseShapeBorder({super.side});
+///
+///   @override
+///   DynamicPath generateOuterDynamicPath(Rect rect,
+///       {TextDirection? textDirection}) {
+///     return DynamicPath(size: rect.size, nodes: [
+///       DynamicNode(position: rect.topCenter),
+///       DynamicNode(position: rect.centerRight),
+///       DynamicNode(position: rect.bottomRight),
+///       DynamicNode(position: rect.bottomLeft),
+///       DynamicNode(position: rect.centerLeft),
+///     ]);
+///   }
+///
+///   @override
+///   HouseShapeBorder copyWith({BorderSide? side}) =>
+///       HouseShapeBorder(side: side ?? this.side);
+///
+///   @override
+///   Map<String, dynamic> toJson() => {'type': 'House'};
+///
+///   @override
+///   bool operator ==(Object other) =>
+///       other is HouseShapeBorder && other.side == side;
+///
+///   @override
+///   int get hashCode => side.hashCode;
+/// }
+/// ```
+///
+/// With `==`, a widget knows that a new shape is the same as the one before, and
+/// doesn't start an animation. So it has to compare everything that the shape
+/// has. The outline must not depend on anything else, because it is kept.
+///
+/// If a shape draws something that isn't a border, extend [OutlinedBorder]
+/// instead. It still morphs into the shapes of this package, but what it draws
+/// fades.
+abstract class MorphableShapeBorder extends OutlinedBorder {
+  /// Creates a shape with a border along its outline. This can also be a
+  /// [DynamicBorderSide].
+  const MorphableShapeBorder({super.side});
 
+  /// The shape as a map that can be encoded as JSON. To read it, use
+  /// `parseMorphableShapeBorder`.
   Map<String, dynamic> toJson();
 
-  MorphableShapeBorder copyWith();
+  /// The outline of the shape in a [rect] that has its top left corner at
+  /// [Offset.zero].
+  ///
+  /// The nodes should go around clockwise. A border that is only drawn partly
+  /// starts at the first one.
+  DynamicPath generateOuterDynamicPath(Rect rect,
+      {TextDirection? textDirection});
+
+  /// Whether each node of this shape can simply move to the node of another
+  /// [shape] that has the same number.
+  ///
+  /// If not, or if they don't have as many, a morph looks for the places that
+  /// match best.
+  bool isSameMorphGeometry(MorphableShapeBorder shape) => false;
 
   @override
-  EdgeInsetsGeometry get dimensions;
-
-  ///TODO: implement this,
-  ///not a top priority as there is no use case I can think of...
-  @override
-  ShapeBorder scale(double t) {
-    return this;
-  }
-
-  bool isSameMorphGeometry(MorphableShapeBorder shape);
-
-  DynamicPath generateOuterDynamicPath(Rect rect);
-
-  DynamicPath generateInnerDynamicPath(Rect rect);
+  MorphableShapeBorder copyWith({BorderSide? side});
 
   @override
-  Path getOuterPath(Rect rect, {TextDirection? textDirection}) {
-    DynamicPath path = generateOuterDynamicPath(Offset.zero & rect.size);
-    path.removeOverlappingNodes();
-    return path.getPath(rect.size).shift(rect.topLeft);
-  }
+  MorphableShapeBorder scale(double t) => copyWith(side: side.scaled(t));
 
   @override
-  Path getInnerPath(Rect rect, {TextDirection? textDirection}) {
-    DynamicPath path = generateInnerDynamicPath(Offset.zero & rect.size);
-    path.removeOverlappingNodes();
-    return path.getPath(rect.size).shift(rect.topLeft);
-  }
+  Path getOuterPath(Rect rect, {TextDirection? textDirection}) =>
+      ShapeOutline.of(this, rect.size, textDirection).toPath(rect.topLeft);
 
   @override
-  void paint(Canvas canvas, Rect rect, {TextDirection? textDirection});
-}
-
-///Shape with a single border color and width, use PaintingStyle.stroke
-///to paint the border
-abstract class OutlinedShapeBorder extends MorphableShapeBorder {
-  final DynamicBorderSide border;
-
-  const OutlinedShapeBorder({this.border = DynamicBorderSide.none});
+  Path getInnerPath(Rect rect, {TextDirection? textDirection}) =>
+      ShapeOutline.of(this, rect.size, textDirection).toInnerPath(rect.topLeft);
 
   @override
-  EdgeInsetsGeometry get dimensions => EdgeInsets.all(border.width);
+  @nonVirtual
+  void paint(Canvas canvas, Rect rect, {TextDirection? textDirection}) =>
+      ShapeOutline.of(this, rect.size, textDirection)
+          .paintBorder(canvas, rect, textDirection: textDirection);
 
   @override
-  Map<String, dynamic> toJson() {
-    return {"border": border.toJson()};
-  }
-
-  ///Every subclass needs to override this method.
-  @override
-  OutlinedShapeBorder copyWith({
-    DynamicBorderSide? border,
-  }) {
-    return copyWith(border: border);
-  }
+  ShapeBorder? lerpFrom(ShapeBorder? a, double t) =>
+      a == null ? super.lerpFrom(a, t) : MorphShapeBorder.lerp(a, this, t);
 
   @override
-  DynamicPath generateInnerDynamicPath(Rect rect) {
-    return generateOuterDynamicPath(rect);
-  }
+  ShapeBorder? lerpTo(ShapeBorder? b, double t) =>
+      b == null ? super.lerpTo(b, t) : MorphShapeBorder.lerp(this, b, t);
 
   @override
-  void paint(Canvas canvas, Rect rect, {TextDirection? textDirection}) {
-    if (border.style != BorderStyle.none) {
-      Paint borderPaint = Paint()
-        ..isAntiAlias = true
-        ..style = PaintingStyle.stroke
-        ..color = border.color
-        ..strokeWidth = border.width
-        ..shader = border.gradient?.createShader(rect)
-        ..strokeCap = border.strokeCap
-        ..strokeJoin = border.strokeJoin;
-      drawBorderPath(canvas, rect, borderPaint, getOuterPath(rect), border);
-    }
-  }
-
-  ///draw the border with a optional begin, end, and offset
-  static void drawBorderPath(Canvas canvas, Rect rect, Paint borderPaint,
-      Path path, DynamicBorderSide border) {
-    if (border.begin != null || border.end != null) {
-      ///an empty path (e.g. for an empty rect) has nothing to draw
-      PathMetric? metric = path.computeMetrics().firstOrNull;
-      if (metric == null) return;
-
-      double beginPX = border.begin?.toPX(constraint: metric.length) ?? 0.0;
-      double endPX =
-          border.end?.toPX(constraint: metric.length) ?? metric.length;
-      double shiftPX = border.shift?.toPX(constraint: metric.length) ?? 0.0;
-      double temp = beginPX;
-      beginPX = beginPX > endPX ? endPX : beginPX;
-      endPX = beginPX == endPX ? temp : endPX;
-      beginPX = beginPX.clamp(0, metric.length);
-      endPX = endPX.clamp(0, metric.length);
-      shiftPX = shiftPX.clamp(0, metric.length);
-
-      path = extractPartialPath(
-        metric,
-        beginPX + shiftPX,
-        endPX + shiftPX,
-      );
-      if (beginPX + shiftPX < metric.length) {
-        canvas.drawPath(path, borderPaint);
-        if (endPX + shiftPX > metric.length) {
-          path = extractPartialPath(
-            metric,
-            0.0,
-            endPX + shiftPX - metric.length,
-          );
-          canvas.drawPath(path, borderPaint);
-        }
-      } else {
-        path = extractPartialPath(
-          metric,
-          beginPX + shiftPX - metric.length,
-          endPX + shiftPX - metric.length,
-        );
-        canvas.drawPath(path, borderPaint);
-      }
-    } else {
-      canvas.drawPath(path, borderPaint);
-    }
-  }
-
-  static Path extractPartialPath(PathMetric metric, double begin, double end) {
-    if (begin <= 0.0 && end >= metric.length) {
-      return metric.extractPath(
-        begin,
-        end,
-      )..close();
-    }
-    return metric.extractPath(
-      begin,
-      end,
-    );
-  }
-}
-
-///Shape with multiple border color and width, use PaintingStyle.fill
-///to paint the border
-abstract class FilledBorderShapeBorder extends MorphableShapeBorder {
-  const FilledBorderShapeBorder();
-
-  List<Color> borderFillColors();
-
-  List<Gradient?> borderFillGradients();
-
-  @override
-  void paint(Canvas canvas, Rect rect, {TextDirection? textDirection}) {
-    ///The dynamic paths have to be generated in the local coordinate space of
-    ///the shape (just like getOuterPath does) and then shifted to the rect.
-    ///Generating them directly in the rect (which is not at the origin when
-    ///painted by e.g. a ShapeDecoration) treated every node as being out of
-    ///bounds, which added extra nodes to the paths and failed the
-    ///`outer.nodes.length == fillColors.length` assertion (issue #16).
-    final Rect localRect = Offset.zero & rect.size;
-
-    DynamicPath outer = generateOuterDynamicPath(localRect);
-    DynamicPath inner = generateInnerDynamicPath(localRect);
-    List<Color> borderColors = borderFillColors();
-    List<Gradient?> borderGradients = borderFillGradients();
-
-    BorderPaths borderPaths = BorderPaths(
-        outer: outer,
-        inner: inner,
-        fillColors: borderColors,
-        fillGradients: borderGradients);
-
-    borderPaths.removeOverlappingPaths();
-
-    List<Path> paths = borderPaths.generateBorderPaths(localRect);
-    if (paths.isEmpty) return;
-    borderColors = borderPaths.fillColors;
-    borderGradients = borderPaths.fillGradients;
-    List<Path> finalPaths = [paths[0]];
-    List<Color> finalColors = [borderColors[0]];
-    List<Gradient?> finalGradients = [borderGradients[0]];
-    for (int i = 1; i < paths.length; i++) {
-      if (i < paths.length - 1 &&
-          borderGradients[i] == borderGradients[i - 1] &&
-          borderColors[i] == borderColors[i - 1]) {
-        finalPaths.last =
-            Path.combine(PathOperation.union, finalPaths.last, paths[i]);
-      } else {
-        finalPaths.add(paths[i]);
-        finalColors.add(borderColors[i]);
-        finalGradients.add(borderGradients[i]);
-      }
-    }
-    Paint borderPaint = Paint();
-    for (int i = 0; i < finalPaths.length; i++) {
-      borderPaint.isAntiAlias = true;
-      borderPaint.style = PaintingStyle.fill;
-      borderPaint.color = finalColors[i];
-      borderPaint.shader = finalGradients[i]?.createShader(rect);
-      borderPaint.strokeWidth = 1;
-      borderPaint.strokeMiterLimit = 0.0;
-      canvas.drawPath(finalPaths[i].shift(rect.topLeft), borderPaint);
-    }
-  }
+  String toString() =>
+      '${objectRuntimeType(this, 'MorphableShapeBorder')}(${toJson()})';
 }

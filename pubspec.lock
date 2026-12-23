@@ -5,10 +5,10 @@ packages:
     dependency: "direct main"
     description:
       name: animated_box_decoration
-      sha256: "4f36e77ed62a5420e9d0b5ee6c84b15fb210ed61154e6d0a0a5c7404b332e543"
+      sha256: "8f874a271eca21c5ccc8eabff9e19de3a4f5a65413cbcfa7df24c817f74c54ee"
       url: "https://pub.dev"
     source: hosted
-    version: "0.0.7"
+    version: "0.0.9"
   async:
     dependency: transitive
     description:
@@ -53,10 +53,10 @@ packages:
     dependency: "direct main"
     description:
       name: dimension
-      sha256: "4422adb959ebbdc1e02dcc8f480fc5ca711acbe7d58d4304217454450a20fe20"
+      sha256: "40e814c720da5e874ef5461805198ee2316305fe31b871a2763ffdbe35e433d4"
       url: "https://pub.dev"
     source: hosted
-    version: "0.2.0"
+    version: "0.2.1"
   fake_async:
     dependency: transitive
     description:
@@ -74,10 +74,10 @@ packages:
     dependency: "direct main"
     description:
       name: flutter_class_parser
-      sha256: d975dd35ec7a93fd6099309496d423211145039a97d09d192cae013ff6fb10d9
+      sha256: e6680a21c223b8a7e694f3f9d86355a12ec4f19a050eae2b5d6b13200bbe960c
       url: "https://pub.dev"
     source: hosted
-    version: "0.2.5"
+    version: "0.2.7"
   flutter_lints:
     dependency: "direct dev"
     description:
@@ -123,6 +123,14 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "6.1.0"
+  listen:
+    dependency: transitive
+    description:
+      name: listen
+      sha256: "47501a08016a43fcad79252439d723f50f14f88fa7bfd8a177e0a417e5c9e1f2"
+      url: "https://pub.dev"
+    source: hosted
+    version: "1.0.1"
   matcher:
     dependency: transitive
     description:
@@ -204,10 +212,10 @@ packages:
     dependency: transitive
     description:
       name: test_api
-      sha256: "2a122cbe059f8b610d3a5415f42e255b6c17b1f21eee1d960f31080237fb4f11"
+      sha256: "0a10344e901e5b2e63819567951cb6a06673ed6b84f40462188ff5a0c41f371f"
       url: "https://pub.dev"
     source: hosted
-    version: "0.7.12"
+    version: "0.7.14"
   vector_math:
     dependency: transitive
     description:
@@ -225,5 +233,5 @@ packages:
     source: hosted
     version: "14.3.0"
 sdks:
-  dart: ">=3.11.0-0 <4.0.0"
+  dart: ">=3.13.0-0 <4.0.0"
   flutter: ">=3.27.0"

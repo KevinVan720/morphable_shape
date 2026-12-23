@@ -1,298 +1,157 @@
-import 'package:morphable_shape/src/common_includes.dart';
+import 'dart:math';
 
-///this class should only be called by a morphShapeTween
-///Use PathMorph to morph between two shapes
+import 'package:flutter/painting.dart';
+import 'package:morphable_shape/src/dynamic_path/dynamic_path.dart';
+import 'package:morphable_shape/src/morph/frozen_shape.dart';
+import 'package:morphable_shape/src/morph/shape_outline.dart';
+import 'package:morphable_shape/src/morphable_shape_border.dart';
+import 'package:morphable_shape/src/ui_data_classes/dynamic_border_side.dart';
+import 'package:morphable_shape/src/utils/scaled_side.dart';
+
+/// A shape on the way from [begin] to [end].
+///
+/// There is usually no need to create one: a `MorphableShapeBorderTween` and
+/// [ShapeBorder.lerp] do, and with it all of Flutter's widgets that animate their
+/// shape.
+///
+/// If a shape has several outlines, for example because it has a hole, the
+/// longest one turns into the other shape. The rest shrinks into its middle.
+///
+/// If the size of the box changes on the way, the same places of both shapes keep
+/// belonging together, so that nothing jumps. That is why a morph can look a
+/// little different if the same shapes have just morphed in another size.
 class MorphShapeBorder extends MorphableShapeBorder {
+  /// Creates the shape at [t].
+  const MorphShapeBorder({
+    required this.begin,
+    required this.end,
+    required this.t,
+  }) : _ownSide = null;
+
+  const MorphShapeBorder._(this.begin, this.end, this.t, this._ownSide);
+
+  /// The shape at a [t] of 0. This can also be one of Flutter's shapes.
+  final ShapeBorder begin;
+
+  /// The shape at a [t] of 1. This can also be one of Flutter's shapes.
+  final ShapeBorder end;
+
+  /// How far it is on the way. This can be less than 0 or more than 1, for curves
+  /// that overshoot.
   final double t;
-  final MorphShapeData morphData;
 
-  const MorphShapeBorder({required this.t, required this.morphData});
+  /// What takes the place of the borders of both shapes.
+  final BorderSide? _ownSide;
+
+  /// The border on the way from the one of [begin] to the one of [end].
+  @override
+  BorderSide get side =>
+      _ownSide ?? DynamicBorderSide.lerp(_sideOf(begin), _sideOf(end), t);
+
+  static BorderSide _sideOf(ShapeBorder shape) => switch (shape) {
+        OutlinedBorder(:final side) || FrozenShape(:final side) => side,
+        BoxBorder(isUniform: true, :final top) => top,
+        _ => BorderSide.none,
+      };
+
+  /// Like [ShapeBorder.lerp], but it can also morph between two shapes that are
+  /// not from this package.
+  ///
+  /// If one of them is a [MorphShapeBorder], because an animation was
+  /// interrupted, it goes on from there.
+  static ShapeBorder lerp(ShapeBorder begin, ShapeBorder end, double t) {
+    if (t == 0 || begin == end) return begin;
+    if (t == 1) return end;
+    if (begin is MorphShapeBorder) {
+      final to = begin._shareOf(end);
+      if (to != null) return begin._lerpTo(end, to, t);
+    }
+    if (end is MorphShapeBorder) {
+      final from = end._shareOf(begin);
+      if (from != null) return end._lerpTo(begin, from, 1 - t);
+    }
+    return MorphShapeBorder(begin: _limit(begin), end: _limit(end), t: t);
+  }
+
+  /// Where on the way of this morph a [shape] is, or null if it isn't. It can
+  /// have another border.
+  double? _shareOf(ShapeBorder shape) {
+    if (shape == begin) return 0;
+    if (shape == end) return 1;
+    if (shape is! MorphShapeBorder) return null;
+    if (shape.begin == begin && shape.end == end) return shape.t;
+    if (shape.begin == end && shape.end == begin) return 1 - shape.t;
+    return null;
+  }
+
+  /// The morph on the way from this one to a [shape] that is at a [share] of the
+  /// same morph.
+  MorphShapeBorder _lerpTo(ShapeBorder shape, double share, double t) {
+    final hasOwnSide =
+        _ownSide != null || shape is MorphShapeBorder && shape._ownSide != null;
+    return MorphShapeBorder._(
+      begin,
+      end,
+      this.t + (share - this.t) * t,
+      hasOwnSide ? DynamicBorderSide.lerp(side, _sideOf(shape), t) : null,
+    );
+  }
+
+  /// How many times a morph can be interrupted by another one before it is
+  /// replaced by what it looks like.
+  static const int _maxDepth = 4;
+
+  static ShapeBorder _limit(ShapeBorder shape) =>
+      shape is MorphShapeBorder && _depthOf(shape) >= _maxDepth
+          ? FrozenShape.of(shape)
+          : shape;
+
+  static int _depthOf(ShapeBorder shape) => shape is MorphShapeBorder
+      ? 1 + max(_depthOf(shape.begin), _depthOf(shape.end))
+      : 0;
+
+  /// A morph can't be saved, only the shapes it is made of.
+  @override
+  Map<String, dynamic> toJson() => {};
+
+  /// The same shape with another border, which stays when the morph goes on.
+  @override
+  MorphShapeBorder copyWith({BorderSide? side}) =>
+      side == null ? this : MorphShapeBorder._(begin, end, t, side);
 
   @override
-  Map<String, dynamic> toJson() {
-    return {};
-  }
+  MorphShapeBorder scale(double t) => MorphShapeBorder._(
+      begin.scale(t), end.scale(t), this.t, _ownSide?.scaled(t));
 
   @override
-  MorphableShapeBorder copyWith() {
-    return this;
-  }
+  EdgeInsetsGeometry get dimensions => _ownSide != null
+      ? super.dimensions
+      : EdgeInsetsGeometry.lerp(begin.dimensions, end.dimensions, t)!
+          .clamp(EdgeInsets.zero, EdgeInsetsGeometry.infinity);
 
   @override
-  bool isSameMorphGeometry(MorphableShapeBorder shape) {
-    return false;
-  }
+  DynamicPath generateOuterDynamicPath(Rect rect,
+          {TextDirection? textDirection}) =>
+      ShapeOutline.of(this, rect.size, textDirection)
+          .outer
+          .toDynamicPath(rect.size);
 
   @override
-  EdgeInsetsGeometry get dimensions =>
-      EdgeInsetsGeometry.lerp(
-          morphData.begin.dimensions, morphData.end.dimensions, t) ??
-      EdgeInsets.zero;
-
-  ///Sample the morph data if this has not been done yet or if the size of the
-  ///rect changed. The data is always sampled in the local coordinate space of
-  ///the shape (a rect at the origin). An empty rect keeps the current data,
-  ///the paths are just scaled down to it.
-  void _updateMorphData(Rect rect) {
-    bool isSampled = morphData.supplyCounts1 != null;
-    bool sizeChanged = rect.width != morphData.boundingBox.width ||
-        rect.height != morphData.boundingBox.height;
-    if (!rect.isEmpty && sizeChanged) {
-      morphData.boundingBox = Offset.zero & rect.size;
-      DynamicPathMorph.sampleBorderPathsFromShape(morphData);
-    } else if (!isSampled) {
-      DynamicPathMorph.sampleBorderPathsFromShape(morphData);
-    }
-  }
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is MorphShapeBorder &&
+          other.runtimeType == runtimeType &&
+          other.begin == begin &&
+          other.end == end &&
+          other.t == t &&
+          other._ownSide == _ownSide;
 
   @override
-  DynamicPath generateOuterDynamicPath(Rect rect) {
-    _updateMorphData(rect);
-    return DynamicPathMorph.lerpPaths(
-        t, morphData.beginOuterPath, morphData.endOuterPath)
-      ..resize(rect.size);
-  }
+  int get hashCode => Object.hash(begin, end, t, _ownSide);
 
   @override
-  DynamicPath generateInnerDynamicPath(Rect rect) {
-    _updateMorphData(rect);
-    if (morphData.begin is FilledBorderShapeBorder) {
-      if (morphData.end is FilledBorderShapeBorder) {
-        return DynamicPathMorph.lerpPaths(
-            t, morphData.beginPaths!.inner, morphData.endPaths!.inner)
-          ..resize(rect.size);
-      } else {
-        return DynamicPathMorph.lerpPaths(
-            t, morphData.beginPaths!.inner, morphData.endOuterPath)
-          ..resize(rect.size);
-      }
-    } else {
-      if (morphData.end is FilledBorderShapeBorder) {
-        return DynamicPathMorph.lerpPaths(
-            t, morphData.beginOuterPath, morphData.endPaths!.inner)
-          ..resize(rect.size);
-      } else {
-        return DynamicPathMorph.lerpPaths(
-            t, morphData.beginOuterPath, morphData.endOuterPath)
-          ..resize(rect.size);
-      }
-    }
-  }
-
-  ///The paths between each pair of outer and inner nodes, in the local
-  ///coordinate space of the shape (relative to the top left of [rect]).
-  List<Path> generateBorderPaths(Rect rect) {
-    DynamicPath outer = generateOuterDynamicPath(rect);
-    DynamicPath inner = generateInnerDynamicPath(rect);
-    int pathLength = outer.nodes.length;
-    int pathLength2 = inner.nodes.length;
-
-    assert(outer.nodes.length == inner.nodes.length);
-
-    List<Path> rst = [];
-
-    for (int i = 0; i < pathLength; i++) {
-      DynamicNode nextNode = outer.nodes[(i + 1) % pathLength];
-      DynamicPath borderPath = DynamicPath(size: rect.size, nodes: []);
-      borderPath.nodes.add(DynamicNode(
-          position: outer.nodes[i].position, next: outer.nodes[i].next));
-      borderPath.nodes
-          .add(DynamicNode(position: nextNode.position, prev: nextNode.prev));
-      DynamicNode nextInnerNode = inner.nodes[(i + 1) % pathLength2];
-      borderPath.nodes.add(DynamicNode(
-          position: nextInnerNode.position, next: nextInnerNode.prev));
-      borderPath.nodes.add(DynamicNode(
-          position: inner.nodes[i % pathLength2].position,
-          prev: inner.nodes[i % pathLength2].next));
-      rst.add(borderPath.getPath(rect.size));
-    }
-
-    return rst;
-  }
-
-  ///Fill the border paths with the (already interpolated) colors and gradients
-  void _paintFilledBorder(Canvas canvas, Rect rect, List<Color> borderColors,
-      List<Gradient?> borderGradients) {
-    List<Path> paths = generateBorderPaths(rect);
-    if (paths.isEmpty) return;
-    List<Path> finalPaths = [paths[0]];
-    List<Color> finalColors = [borderColors[0]];
-    List<Gradient?> finalGradients = [borderGradients[0]];
-    for (int i = 1; i < paths.length; i++) {
-      if (i < paths.length - 1 &&
-          borderGradients[i] == borderGradients[i - 1] &&
-          borderColors[i] == borderColors[i - 1]) {
-        finalPaths.last =
-            Path.combine(PathOperation.union, finalPaths.last, paths[i]);
-      } else {
-        finalPaths.add(paths[i]);
-        finalColors.add(borderColors[i]);
-        finalGradients.add(borderGradients[i]);
-      }
-    }
-    Paint borderPaint = Paint();
-    for (int i = 0; i < finalPaths.length; i++) {
-      borderPaint.style = PaintingStyle.fill;
-      borderPaint.color = finalColors[i];
-      borderPaint.shader = finalGradients[i]?.createShader(rect);
-      borderPaint.strokeWidth = 1;
-      canvas.drawPath(finalPaths[i].shift(rect.topLeft), borderPaint);
-    }
-  }
-
-  @override
-  void paint(Canvas canvas, Rect rect, {TextDirection? textDirection}) {
-    _updateMorphData(rect);
-    if (morphData.begin is FilledBorderShapeBorder) {
-      List<Color> beginBorderColors = morphData.beginPaths!.fillColors;
-      List<Gradient?> beginBorderGradients =
-          morphData.beginPaths!.fillGradients;
-      if (morphData.end is FilledBorderShapeBorder) {
-        List<Color> endBorderColors = morphData.endPaths!.fillColors;
-        List<Gradient?> endBorderGradients = morphData.endPaths!.fillGradients;
-        List<Color> borderColors = beginBorderColors
-            .mapIndexed((e, i) =>
-                ColorTween(begin: e, end: endBorderColors[i]).lerp(t) ??
-                const Color(0x00000000))
-            .toList();
-
-        List<Gradient?> borderGradients = beginBorderGradients
-            .mapIndexed((e, i) => lerpGradient(t, e, endBorderGradients[i],
-                beginBorderColors[i], endBorderColors[i]))
-            .toList();
-
-        _paintFilledBorder(canvas, rect, borderColors, borderGradients);
-      } else {
-        assert(morphData.end is OutlinedShapeBorder);
-        DynamicBorderSide border =
-            (morphData.end as OutlinedShapeBorder).border;
-        if (border.style != BorderStyle.none) {
-          Paint borderPaint = Paint()
-            ..style = PaintingStyle.stroke
-            ..color = border.color
-            ..shader = border.gradient?.createShader(rect)
-            ..strokeWidth = Tween(begin: 0.0, end: border.width).transform(t)
-            ..strokeCap = border.strokeCap
-            ..strokeJoin = border.strokeJoin;
-          Path path = getOuterPath(rect);
-          OutlinedShapeBorder.drawBorderPath(
-              canvas, rect, borderPaint, path, border);
-        }
-
-        List<Color> borderColors = beginBorderColors
-            .mapIndexed((e, i) =>
-                ColorTween(begin: e, end: border.color).lerp(t) ??
-                const Color(0xFF000000))
-            .toList();
-
-        List<Gradient?> borderGradients = beginBorderGradients
-            .mapIndexed((e, i) => lerpGradient(
-                t, e, border.gradient, beginBorderColors[i], border.color))
-            .toList();
-
-        _paintFilledBorder(canvas, rect, borderColors, borderGradients);
-      }
-    } else {
-      assert(morphData.begin is OutlinedShapeBorder);
-      DynamicBorderSide beginBorder =
-          (morphData.begin as OutlinedShapeBorder).border;
-      if (morphData.end is FilledBorderShapeBorder) {
-        if (beginBorder.style != BorderStyle.none) {
-          Paint borderPaint = Paint()
-            ..style = PaintingStyle.stroke
-            ..color = beginBorder.color
-            ..shader = beginBorder.gradient?.createShader(rect)
-            ..strokeWidth =
-                Tween(begin: beginBorder.width, end: 0.0).transform(t)
-            ..strokeCap = beginBorder.strokeCap
-            ..strokeJoin = beginBorder.strokeJoin;
-          Path path = getOuterPath(rect);
-          OutlinedShapeBorder.drawBorderPath(
-              canvas, rect, borderPaint, path, beginBorder);
-        }
-        List<Color> endBorderColors = morphData.endPaths!.fillColors;
-        List<Gradient?> endBorderGradients = morphData.endPaths!.fillGradients;
-        List<Color> borderColors = endBorderColors
-            .mapIndexed(
-              (e, i) =>
-                  ColorTween(begin: beginBorder.color, end: e).lerp(t) ??
-                  const Color(0xFF000000),
-            )
-            .toList();
-
-        List<Gradient?> borderGradients = endBorderGradients
-            .mapIndexed((e, i) => lerpGradient(t, beginBorder.gradient, e,
-                beginBorder.color, endBorderColors[i]))
-            .toList();
-
-        _paintFilledBorder(canvas, rect, borderColors, borderGradients);
-      } else {
-        assert(morphData.end is OutlinedShapeBorder);
-        DynamicBorderSide endBorder =
-            (morphData.end as OutlinedShapeBorder).border;
-        DynamicBorderSide morphBorder =
-            DynamicBorderSide.lerp(beginBorder, endBorder, t);
-
-        if (morphBorder.style != BorderStyle.none) {
-          Paint borderPaint = Paint()
-            ..isAntiAlias = true
-            ..style = PaintingStyle.stroke
-            ..color = morphBorder.color
-            ..shader = lerpGradient(t, beginBorder.gradient, endBorder.gradient,
-                    beginBorder.color, endBorder.color)
-                ?.createShader(rect)
-            ..strokeWidth = morphBorder.width
-            ..strokeCap = morphBorder.strokeCap
-            ..strokeJoin = morphBorder.strokeJoin;
-          Path path = getOuterPath(rect);
-          OutlinedShapeBorder.drawBorderPath(
-              canvas, rect, borderPaint, path, morphBorder);
-        }
-      }
-    }
-  }
-
-  ///Adds the ability to lerp from a color to a gradient and vice versa
-  Gradient? lerpGradient(double t, Gradient? beginGradient,
-      Gradient? endGradient, Color beginColor, Color endColor) {
-    if (beginGradient == null) {
-      if (endGradient == null) {
-        return null;
-      } else {
-        if (endGradient is LinearGradient) {
-          return Gradient.lerp(
-              LinearGradient(colors: [beginColor, beginColor]), endGradient, t);
-        }
-        if (endGradient is RadialGradient) {
-          return Gradient.lerp(
-              RadialGradient(colors: [beginColor, beginColor]), endGradient, t);
-        }
-        if (endGradient is SweepGradient) {
-          return Gradient.lerp(
-              SweepGradient(colors: [beginColor, beginColor]), endGradient, t);
-        }
-      }
-    } else {
-      if (endGradient == null) {
-        if (beginGradient is LinearGradient) {
-          return Gradient.lerp(
-              beginGradient, LinearGradient(colors: [endColor, endColor]), t);
-        }
-        if (beginGradient is RadialGradient) {
-          return Gradient.lerp(
-              beginGradient, RadialGradient(colors: [endColor, endColor]), t);
-        }
-        if (beginGradient is SweepGradient) {
-          return Gradient.lerp(
-              beginGradient, SweepGradient(colors: [endColor, endColor]), t);
-        }
-      } else {
-        return Gradient.lerp(beginGradient, endGradient, t);
-      }
-    }
-
-    ///Other gradient types cannot be built from a single color, let them
-    ///fade in or out instead of disappearing.
-    return Gradient.lerp(beginGradient, endGradient, t);
-  }
+  String toString() => 'MorphShapeBorder($begin, $end, $t)';
 }
+
+/// What takes the place of the borders of both shapes of a [morph], if anything.
+BorderSide? ownSideOf(MorphShapeBorder morph) => morph._ownSide;

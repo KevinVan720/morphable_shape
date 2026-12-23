@@ -1,7 +1,10 @@
+import 'dart:math';
+
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:morphable_shape/morphable_shape.dart';
 
+import 'outline_utils.dart';
 import 'test_utils.dart';
 
 void main() {
@@ -75,7 +78,7 @@ void main() {
       'Circle': [12, 12, 12],
       'Polygon': [15, 15, 15],
       'Star': [24, 24, 24],
-      'Arc': [5, 5, 7],
+      'Arc': [7, 7, 7],
       'Arrow': [7, 7, 7],
       'Bubble': [15, 15, 15],
       'Trapezoid': [4, 4, 4],
@@ -130,8 +133,7 @@ void main() {
 
     test('rounded corners cut the corner', () {
       const shape = RectangleShapeBorder(
-          borderRadius:
-              DynamicBorderRadius.all(DynamicRadius.circular(Length(40))));
+          borderRadius: BorderRadius.all(Radius.circular(40)));
       final path = shape.getOuterPath(rect);
       expect(path.contains(const Offset(2, 2)), isFalse);
       expect(path.contains(const Offset(40, 2)), isTrue);
@@ -140,8 +142,7 @@ void main() {
 
     test('corner radii are scaled down like CSS when too large', () {
       const shape = RoundedRectangleShapeBorder(
-          borderRadius:
-              DynamicBorderRadius.all(DynamicRadius.circular(Length(1000))));
+          borderRadius: BorderRadius.all(Radius.circular(1000)));
       final path = shape.getOuterPath(rect);
       expect(path.getBounds(), rectCloseTo(rect, epsilon: 1e-3));
       // a stadium: both short sides are half circles of radius 50
@@ -162,10 +163,47 @@ void main() {
       expect(inner, rectCloseTo(const Rect.fromLTRB(20, 5, 190, 85)));
     });
 
-    test('outlined shapes use the outer path as inner path', () {
-      const shape = CircleShapeBorder(border: DynamicBorderSide(width: 10));
-      expect(shape.getInnerPath(rect).getBounds(),
-          rectCloseTo(shape.getOuterPath(rect).getBounds(), epsilon: 1e-6));
+    test('the inner path leaves out the part of the border that is inside', () {
+      for (final (align, width) in const [
+        (BorderSide.strokeAlignInside, 10.0),
+        (BorderSide.strokeAlignCenter, 5.0),
+        (BorderSide.strokeAlignOutside, 0.0),
+      ]) {
+        final side = BorderSide(width: 10, strokeAlign: align);
+        final inside = rect.deflate(width);
+        for (final shape in [
+          CircleShapeBorder(side: side),
+          RectangleShapeBorder(side: side),
+          RoundedRectangleShapeBorder(side: side),
+        ]) {
+          expect(shape.getInnerPath(rect).getBounds(),
+              rectCloseTo(inside, epsilon: 0.1),
+              reason: '$shape');
+          expect(shape.getOuterPath(rect).getBounds(),
+              rectCloseTo(rect, epsilon: 0.1));
+        }
+      }
+      // A border that isn't drawn takes no room.
+      expect(
+          const CircleShapeBorder(
+                  side: BorderSide(width: 10, style: BorderStyle.none))
+              .getInnerPath(rect)
+              .getBounds(),
+          rectCloseTo(rect, epsilon: 0.1));
+    });
+
+    test('the inner path is empty if the border fills the shape', () {
+      const huge = BorderSide(width: 500);
+      for (final shape in const <MorphableShapeBorder>[
+        CircleShapeBorder(side: huge),
+        StarShapeBorder(side: huge),
+        RectangleShapeBorder(side: huge),
+        RoundedRectangleShapeBorder(
+            borderSides: RectangleBorderSides.all(huge)),
+      ]) {
+        final bounds = shape.getInnerPath(rect).getBounds();
+        expect(bounds.width * bounds.height, lessThan(0.01), reason: '$shape');
+      }
     });
 
     test('circle is an ellipse filling the rect', () {
@@ -183,17 +221,30 @@ void main() {
       expect(path.contains(const Offset(190, 90)), isFalse);
     });
 
+    test('triangle goes around clockwise, wherever its points are', () {
+      final random = Random(5);
+      Alignment point() =>
+          Alignment(random.nextDouble() * 2 - 1, random.nextDouble() * 2 - 1);
+      for (int i = 0; i < 300; i++) {
+        final shape = TriangleShapeBorder(
+            point1: point(), point2: point(), point3: point());
+        final outline = outlineOf(shape, rect.size);
+        expect(outline.length, 3, reason: '$shape');
+        expect(outline.signedArea, greaterThan(-0.1), reason: '$shape');
+      }
+    });
+
     test('trapezoid insets the requested side', () {
-      final path = const TrapezoidShapeBorder(
-              side: ShapeSide.top, inset: Length(25, unit: LengthUnit.percent))
-          .getOuterPath(rect);
+      final path =
+          const TrapezoidShapeBorder(edge: ShapeSide.top, insetFraction: 0.25)
+              .getOuterPath(rect);
       expect(path.contains(const Offset(10, 2)), isFalse);
       expect(path.contains(const Offset(10, 98)), isTrue);
     });
 
     test('arrow points to its side', () {
       final path =
-          const ArrowShapeBorder(side: ShapeSide.right).getOuterPath(rect);
+          const ArrowShapeBorder(edge: ShapeSide.right).getOuterPath(rect);
       expect(path.contains(const Offset(198, 50)), isTrue);
       expect(path.contains(const Offset(198, 5)), isFalse);
       expect(path.contains(const Offset(2, 50)), isTrue);
@@ -202,45 +253,202 @@ void main() {
 
     test('bubble leaves room for its arrow', () {
       final path =
-          const BubbleShapeBorder(side: ShapeSide.bottom).getOuterPath(rect);
+          const BubbleShapeBorder(edge: ShapeSide.bottom).getOuterPath(rect);
       expect(path.contains(const Offset(100, 98)), isTrue);
       expect(path.contains(const Offset(20, 90)), isFalse);
       expect(path.contains(const Offset(20, 70)), isTrue);
     });
 
     test('arc bulges outwards or inwards', () {
-      final outward = const ArcShapeBorder(
-              side: ShapeSide.bottom,
-              arcHeight: Length(20, unit: LengthUnit.percent))
-          .getOuterPath(rect);
+      final outward =
+          const ArcShapeBorder(edge: ShapeSide.bottom, arcHeight: 20)
+              .getOuterPath(rect);
       expect(outward.contains(const Offset(100, 98)), isTrue);
       expect(outward.contains(const Offset(3, 98)), isFalse);
       final inward = const ArcShapeBorder(
-              side: ShapeSide.bottom,
-              isOutward: false,
-              arcHeight: Length(20, unit: LengthUnit.percent))
+              edge: ShapeSide.bottom, isOutward: false, arcHeight: 20)
           .getOuterPath(rect);
       expect(inward.contains(const Offset(100, 95)), isFalse);
       expect(inward.contains(const Offset(3, 95)), isTrue);
     });
 
-    test('arc with zero height is a rectangle', () {
-      final path = const ArcShapeBorder(arcHeight: Length(0))
-          .generateOuterDynamicPath(rect);
-      expect(path.nodes.map((e) => e.position).toList(), const [
-        Offset(0, 0),
-        Offset(200, 0),
-        Offset(200, 100),
-        Offset(0, 100),
-      ]);
+    test('an arc without a height is a rectangle', () {
+      for (final edge in ShapeSide.values) {
+        for (final isOutward in [true, false]) {
+          final shape =
+              ArcShapeBorder(edge: edge, arcHeight: 0, isOutward: isOutward);
+          // It has the nodes of an arc, to become one.
+          expect(shape.generateOuterDynamicPath(rect).nodes, hasLength(7));
+          expect(
+              farthest(
+                  pointsOfPath(shape.getOuterPath(rect)),
+                  pointsOfPath(const RectangleShapeBorder().getOuterPath(rect),
+                      step: 0.5)),
+              lessThan(0.3));
+        }
+      }
+    });
+
+    test('an arc is not higher than half a circle, or half of the box', () {
+      const high = ArcShapeBorder(arcHeight: 500);
+      // The box is 200 wide and 100 high, so half of its height is the limit.
+      expect(high.getOuterPath(rect).contains(const Offset(1, 49)), isTrue);
+      expect(high.getOuterPath(rect).contains(const Offset(1, 60)), isFalse);
+      const tall = Rect.fromLTWH(0, 0, 100, 200);
+      expect(high.getOuterPath(tall).contains(const Offset(1, 149)), isTrue);
+      expect(high.getOuterPath(tall).contains(const Offset(1, 160)), isFalse);
+    });
+
+    test('a bubble keeps its sizes in every box', () {
+      for (final size in const [Size(80, 60), Size(400, 60), Size(400, 300)]) {
+        final box = Offset.zero & size;
+        for (final edge in ShapeSide.values) {
+          final bubble = BubbleShapeBorder(
+              edge: edge, cornerRadius: 0, arrowHeight: 10, arrowWidth: 16);
+          final path = bubble.getOuterPath(box);
+          // In the middle of its edge: next to the tip, and at the bubble.
+          final middle = box.center;
+          final (tip, across) = switch (edge) {
+            ShapeSide.top => (box.topCenter, const Offset(0, 1)),
+            ShapeSide.right => (box.centerRight, const Offset(-1, 0)),
+            ShapeSide.bottom => (box.bottomCenter, const Offset(0, -1)),
+            ShapeSide.left => (box.centerLeft, const Offset(1, 0)),
+          };
+          final along = Offset(across.dy, across.dx);
+          expect(path.contains(tip + across), isTrue);
+          expect(path.contains(tip + across + along * 2), isFalse);
+          expect(path.contains(tip + across * 9.5 + along * 7), isTrue);
+          expect(path.contains(tip + across * 9.5 + along * 9), isFalse);
+          expect(path.contains(tip + across * 11 + along * 9), isTrue);
+          expect(path.contains(middle), isTrue);
+        }
+      }
+    });
+
+    test('the arrow of a bubble goes from the left to the right', () {
+      for (final edge in [ShapeSide.top, ShapeSide.bottom]) {
+        final bubble = BubbleShapeBorder(
+            edge: edge, arrowCenterFraction: 0.25, arrowHeadFraction: 0);
+        final y = edge == ShapeSide.top ? 0.5 : 99.5;
+        final tip = [
+          for (double x = 0; x < 200; x++)
+            if (bubble.getOuterPath(rect).contains(Offset(x + 0.25, y))) x,
+        ];
+        expect(tip, isNotEmpty);
+        expect(tip.last, lessThan(5));
+      }
+      // From the top to the bottom.
+      for (final edge in [ShapeSide.left, ShapeSide.right]) {
+        final low = BubbleShapeBorder(edge: edge, arrowCenterFraction: 0.75);
+        final x = edge == ShapeSide.left ? 1.0 : 199.0;
+        expect(low.getOuterPath(rect).contains(Offset(x, 75)), isTrue);
+        expect(low.getOuterPath(rect).contains(Offset(x, 25)), isFalse);
+        // Its head is in the middle, and comes from below.
+        final bubble = low.copyWith(arrowHeadFraction: 0.5);
+        expect(bubble.getOuterPath(rect).contains(Offset(x, 52)), isTrue);
+        expect(bubble.getOuterPath(rect).contains(Offset(x, 48)), isFalse);
+      }
+    });
+
+    test('the arrow of a bubble can stay near an end', () {
+      const height = 12.0;
+      for (final edge in ShapeSide.values) {
+        for (final length in const [80.0, 200.0, 500.0]) {
+          final isWide = edge == ShapeSide.top || edge == ShapeSide.bottom;
+          final size = isWide ? Size(length, 60) : Size(60, length);
+          for (final (fraction, offset, center) in [
+            (0.0, 24.0, 24.0),
+            (1.0, -24.0, length - 24),
+            (0.5, 10.0, length / 2 + 10),
+            // Not further than the end.
+            (0.0, -10.0, 0.0),
+            (1.0, 10.0, length),
+          ]) {
+            final bubble = BubbleShapeBorder(
+                edge: edge, arrowCenterFraction: fraction, arrowOffset: offset);
+            final tips = [
+              for (final node
+                  in bubble.generateOuterDynamicPath(Offset.zero & size).nodes)
+                if (switch (edge) {
+                  ShapeSide.top => node.position.dy < height / 2,
+                  ShapeSide.right => node.position.dx > 60 - height / 2,
+                  ShapeSide.bottom => node.position.dy > 60 - height / 2,
+                  ShapeSide.left => node.position.dx < height / 2,
+                })
+                  isWide ? node.position.dx : node.position.dy,
+            ];
+            expect(tips, [closeTo(center, 1e-3)], reason: '$bubble, $size');
+          }
+        }
+      }
+      // The head moves with it, and everything has the same scale.
+      const leaning = BubbleShapeBorder(
+          arrowCenterFraction: 0.1, arrowHeadFraction: 0.2, arrowOffset: 15);
+      final nodes = leaning.generateOuterDynamicPath(rect).nodes;
+      expect(nodes.where((node) => node.position.dy > 99).single.position.dx,
+          closeTo(200 * 0.2 + 15, 1e-3));
+      expect(leaning.scale(2).arrowOffset, 30);
+    });
+
+    test('a box with four borders can be thinner than them', () {
+      const shape = RoundedRectangleShapeBorder(
+          borderRadius: BorderRadius.all(Radius.circular(8)),
+          borderSides: RectangleBorderSides.only(
+              top: BorderSide(width: 3),
+              bottom: BorderSide(width: 2),
+              left: BorderSide(width: 7)));
+      for (final size in [
+        for (double length = 0; length <= 8; length += 0.1) ...[
+          Size(200, length),
+          Size(length, 200),
+          Size(length, length),
+        ],
+      ]) {
+        final box = Offset.zero & size;
+        final inner = shape.getInnerPath(box).getBounds();
+        expect(inner.isFinite, isTrue);
+        expect(box.inflate(1e-3).expandToInclude(inner), box.inflate(1e-3));
+        expect(shape.getOuterPath(box).getBounds().isFinite, isTrue);
+      }
     });
 
     test('star with a straight inset is a polygon-like star', () {
-      final path = const StarShapeBorder(
-              corners: 5, inset: Length(0, unit: LengthUnit.percent))
+      final path = const StarShapeBorder(corners: 5, insetFraction: 0)
           .getOuterPath(const Rect.fromLTWH(0, 0, 100, 100));
       expect(path.contains(const Offset(50, 50)), isTrue);
       expect(path.contains(const Offset(50, 2)), isTrue);
+    });
+
+    test('star that is cut in all the way is still a star', () {
+      const size = Size(100, 100);
+      for (final radius in const [0.0, 4.0]) {
+        final star = StarShapeBorder(
+            corners: 5, cornerRadius: radius, insetRadius: radius);
+        final thin = outlineOf(star.copyWith(insetFraction: 1), size);
+        expect(thin.length, outlineOf(star, size).length);
+        expect(thin.nodeBounds.isFinite, isTrue);
+        // Lines from the middle to its five corners.
+        for (int i = 0; i < thin.length; i++) {
+          final way = thin.pointAt(i, 0) - size.center(Offset.zero);
+          if (way.distance < 1) continue;
+          final angle = (way.direction + pi / 2) / (2 * pi / 5);
+          expect(angle - angle.round(), closeTo(0, 0.02), reason: '$way');
+        }
+      }
+    });
+
+    test('corners in pixels are as large in every box', () {
+      for (final size in const [Size(100, 100), Size(300, 300)]) {
+        final box = Offset.zero & size;
+        // With a cut, the corner is missing up to where the cut is.
+        const polygon = PolygonShapeBorder(
+            sides: 4, cornerRadius: 10, cornerStyle: CornerStyle.cutout);
+        final path = polygon.getOuterPath(box);
+        final middle = size.width / 2;
+        // The corner of the square on its tip is cut out to a depth of 10 * √2.
+        expect(path.contains(Offset(middle, 13)), isFalse);
+        expect(path.contains(Offset(middle, 15)), isTrue);
+      }
     });
 
     test('path shape scales its path to the rect', () {
@@ -256,7 +464,7 @@ void main() {
         DynamicNode(position: const Offset(100, 0)),
         DynamicNode(position: const Offset(100, 100)),
       ]);
-      final shape = PathShapeBorder(path: path, border: solidBorder);
+      final shape = PathShapeBorder(path: path, side: solidBorder);
       final json = shape.toJson();
       shape.getOuterPath(rect);
       shape.getInnerPath(rect);
@@ -267,23 +475,160 @@ void main() {
     });
   });
 
+  group('has the same outline as in Flutter:', () {
+    final random = Random(1);
+    Radius radius(double most) => Radius.elliptical(
+        random.nextDouble() * most, random.nextDouble() * most);
+
+    void expectSame(ShapeBorder shape, ShapeBorder expected, Size size,
+        {TextDirection? textDirection}) {
+      expectSamePath(
+          shape.getOuterPath(Offset.zero & size, textDirection: textDirection),
+          expected.getOuterPath(Offset.zero & size,
+              textDirection: textDirection),
+          reason: '$expected in $size');
+    }
+
+    test('rounded corners, also if they are too large', () {
+      for (int i = 0; i < 40; i++) {
+        final size = Size(
+            20 + random.nextDouble() * 200, 20 + random.nextDouble() * 200);
+        // Many of them don't fit next to each other.
+        final [
+          topLeft,
+          topRight,
+          bottomLeft,
+          bottomRight
+        ] = [for (int k = 0; k < 4; k++) radius(i.isEven ? 150 : 30)];
+        final corners = BorderRadius.only(
+          topLeft: topLeft,
+          topRight: topRight,
+          bottomLeft: bottomLeft,
+          bottomRight: bottomRight,
+        );
+        final expected = RoundedRectangleBorder(borderRadius: corners);
+        expectSame(RectangleShapeBorder(borderRadius: corners), expected, size);
+        expectSame(
+            RoundedRectangleShapeBorder(borderRadius: corners), expected, size);
+      }
+    });
+
+    test('corners that follow the text direction', () {
+      const corners = BorderRadiusDirectional.only(
+          topStart: Radius.circular(30), bottomEnd: Radius.elliptical(20, 50));
+      const expected = RoundedRectangleBorder(borderRadius: corners);
+      for (final direction in TextDirection.values) {
+        for (final shape in const <MorphableShapeBorder>[
+          RectangleShapeBorder(borderRadius: corners),
+          RoundedRectangleShapeBorder(borderRadius: corners),
+        ]) {
+          expectSame(shape, expected, const Size(200, 100),
+              textDirection: direction);
+        }
+      }
+    });
+
+    test('beveled corners', () {
+      for (int i = 0; i < 20; i++) {
+        final corners = BorderRadius.all(radius(40));
+        expectSame(
+          RectangleShapeBorder(
+            borderRadius: corners,
+            cornerStyles: const RectangleCornerStyles.all(CornerStyle.straight),
+          ),
+          BeveledRectangleBorder(borderRadius: corners),
+          const Size(200, 100),
+        );
+      }
+    });
+
+    test('ovals', () {
+      for (final size in sampleSizes) {
+        expectSame(const CircleShapeBorder(), const OvalBorder(), size);
+      }
+    });
+
+    test('the inside of a border', () {
+      const rect = Rect.fromLTWH(0, 0, 200, 100);
+      const corners = BorderRadius.only(
+          topLeft: Radius.circular(40), topRight: Radius.circular(6));
+      for (final align in const [-1.0, -0.4, 0.0, 1.0]) {
+        final side = BorderSide(width: 12, strokeAlign: align);
+        final expected =
+            RoundedRectangleBorder(borderRadius: corners, side: side)
+                .getInnerPath(rect);
+        for (final shape in [
+          RectangleShapeBorder(borderRadius: corners, side: side),
+          RoundedRectangleShapeBorder(borderRadius: corners, side: side),
+          if (align == -1)
+            RoundedRectangleShapeBorder(
+                borderRadius: corners,
+                borderSides: RectangleBorderSides.all(side)),
+        ]) {
+          expectSamePath(shape.getInnerPath(rect), expected, reason: '$shape');
+        }
+      }
+    });
+  });
+
+  test('points of a triangle follow the text direction', () {
+    const box = Rect.fromLTWH(0, 0, 100, 60);
+    const triangle = TriangleShapeBorder(
+        point1: AlignmentDirectional.topStart,
+        point2: AlignmentDirectional.bottomStart,
+        point3: AlignmentDirectional.centerEnd);
+    for (final (direction, inside, outside) in const [
+      (TextDirection.ltr, Offset(5, 10), Offset(95, 10)),
+      (TextDirection.rtl, Offset(95, 10), Offset(5, 10)),
+    ]) {
+      final path = triangle.getOuterPath(box, textDirection: direction);
+      expect(path.contains(inside), isTrue);
+      expect(path.contains(outside), isFalse);
+    }
+  });
+
+  test('shapes that follow the text direction say that it is missing', () {
+    const box = Rect.fromLTWH(0, 0, 100, 60);
+    for (final shape in const <ShapeBorder>[
+      RectangleShapeBorder(
+          borderRadius:
+              BorderRadiusDirectional.only(topStart: Radius.circular(9))),
+      TriangleShapeBorder(point1: AlignmentDirectional.topStart),
+    ]) {
+      expect(() => shape.getOuterPath(box), throwsAssertionError);
+    }
+  });
+
   group('dimensions', () {
     test('outlined shapes use the border width on every side', () {
       for (final shape in [
-        const RectangleShapeBorder(border: solidBorder),
-        const CircleShapeBorder(border: solidBorder),
-        const PolygonShapeBorder(border: solidBorder),
-        const StarShapeBorder(border: solidBorder),
-        const ArcShapeBorder(border: solidBorder),
-        const ArrowShapeBorder(border: solidBorder),
-        const BubbleShapeBorder(border: solidBorder),
-        const TrapezoidShapeBorder(border: solidBorder),
-        const TriangleShapeBorder(border: solidBorder),
-        PathShapeBorder(path: samplePath(), border: solidBorder),
+        const RectangleShapeBorder(side: solidBorder),
+        const CircleShapeBorder(side: solidBorder),
+        const PolygonShapeBorder(side: solidBorder),
+        const StarShapeBorder(side: solidBorder),
+        const ArcShapeBorder(side: solidBorder),
+        const ArrowShapeBorder(side: solidBorder),
+        const BubbleShapeBorder(side: solidBorder),
+        const TrapezoidShapeBorder(side: solidBorder),
+        const TriangleShapeBorder(side: solidBorder),
+        PathShapeBorder(path: samplePath(), side: solidBorder),
       ]) {
         expect(shape.dimensions, const EdgeInsets.all(4), reason: '$shape');
       }
       expect(const CircleShapeBorder().dimensions, EdgeInsets.zero);
+    });
+
+    test('are only as wide as the part of the border that is inside', () {
+      for (final (align, width) in const [
+        (BorderSide.strokeAlignInside, 8.0),
+        (BorderSide.strokeAlignCenter, 4.0),
+        (BorderSide.strokeAlignOutside, 0.0),
+      ]) {
+        final side = BorderSide(width: 8, strokeAlign: align);
+        expect(StarShapeBorder(side: side).dimensions, EdgeInsets.all(width));
+        expect(RoundedRectangleShapeBorder(side: side).dimensions,
+            EdgeInsets.all(width));
+      }
     });
 
     test('rounded rectangle uses each side width', () {
@@ -296,15 +641,6 @@ void main() {
       ));
       expect(shape.dimensions,
           const EdgeInsets.only(top: 1, right: 2, bottom: 3, left: 4));
-    });
-  });
-
-  group('scale', () {
-    test('returns the shape unchanged', () {
-      for (final shape in sampleShapes().values) {
-        expect(identical(shape.scale(0.5), shape), isTrue);
-        expect(identical(shape.scale(2), shape), isTrue);
-      }
     });
   });
 }

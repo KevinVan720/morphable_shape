@@ -1,335 +1,187 @@
-import 'package:morphable_shape/src/common_includes.dart';
+import 'dart:math';
 
-///Rectangle shape with various border radius and width for each corner
-///This class is similar to what CSS box does, you can configure different border
-///radius and border width
-class RoundedRectangleShapeBorder extends FilledBorderShapeBorder {
-  final RectangleBorderSides borderSides;
-  final DynamicBorderRadius borderRadius;
+import 'package:flutter/painting.dart';
+import 'package:morphable_shape/src/dynamic_path/dynamic_path.dart';
+import 'package:morphable_shape/src/morphable_shape_border.dart';
+import 'package:morphable_shape/src/shape_borders/rectangle.dart';
+import 'package:morphable_shape/src/ui_data_classes/dynamic_rectangle_styles.dart';
+import 'package:morphable_shape/src/utils/geometry.dart';
+import 'package:morphable_shape/src/utils/saved_shape.dart';
+import 'package:morphable_shape/src/utils/scaled_side.dart';
 
+/// A box with round corners that can have a different border on each side, like
+/// one in CSS.
+class RoundedRectangleShapeBorder extends MorphableShapeBorder {
+  /// Creates a box. Its corners are sharp unless they have a [borderRadius].
   const RoundedRectangleShapeBorder({
-    this.borderRadius =
-        const DynamicBorderRadius.all(DynamicRadius.circular(Length(0))),
-    this.borderSides = const RectangleBorderSides.all(DynamicBorderSide.none),
+    super.side,
+    this.borderRadius = BorderRadius.zero,
+    this.borderSides,
   });
 
-  RoundedRectangleShapeBorder.fromJson(Map<String, dynamic> map)
-      : borderRadius = parseDynamicBorderRadius(map["borderRadius"]) ??
-            const DynamicBorderRadius.all(DynamicRadius.circular(Length(0))),
-        borderSides = parseRectangleBorderSide(map["borderSides"]) ??
-            const RectangleBorderSides.all(DynamicBorderSide.none);
+  /// Reads what [toJson] has saved.
+  ///
+  /// The [size] of the box is only needed for a file of version 2 with a
+  /// percentage.
+  factory RoundedRectangleShapeBorder.fromJson(Map<dynamic, dynamic> map,
+      {Size? size}) {
+    final saved = SavedShape(map, size);
+    final shape = const RoundedRectangleShapeBorder()
+        .copyWith(borderRadius: saved.corners());
+    final side = saved.borderOf(shape);
+    if (side != null) return shape.copyWith(side: side);
+    final sides = saved.read<Map<dynamic, dynamic>>('borderSides');
+    return shape.copyWith(
+        borderSides: sides == null
+            ? null
+            : RectangleBorderSides.fromJson(sides, size: size));
+  }
 
+  /// How large each corner is.
+  ///
+  /// If they don't fit into the box, all of them are scaled down by the same
+  /// amount. So a very large radius makes the ends of the box round.
+  final BorderRadiusGeometry borderRadius;
+
+  /// The borders of all four sides, instead of a single [side].
+  final RectangleBorderSides? borderSides;
+
+  /// The border of all sides. If there are [borderSides], it is the first one of
+  /// them that is drawn.
   @override
-  Map<String, dynamic> toJson() {
-    Map<String, dynamic> rst = {"type": "RoundedRectangle"};
-    rst["borderRadius"] = borderRadius.toJson();
-    rst["borderSides"] = borderSides.toJson();
-    return rst;
+  BorderSide get side {
+    if (borderSides case final sides?) {
+      return [sides.top, sides.right, sides.bottom, sides.left].firstWhere(
+          (side) => side.style != BorderStyle.none,
+          orElse: () => BorderSide.none);
+    }
+    return super.side;
   }
 
   @override
-  RoundedRectangleShapeBorder copyWith(
-      {RectangleBorderSides? borders, DynamicBorderRadius? borderRadius}) {
+  EdgeInsetsGeometry get dimensions {
+    if (borderSides case final sides?) {
+      return EdgeInsets.fromLTRB(_widthOf(sides.left), _widthOf(sides.top),
+          _widthOf(sides.right), _widthOf(sides.bottom));
+    }
+    return super.dimensions;
+  }
+
+  @override
+  Map<String, dynamic> toJson() => {
+        'type': 'RoundedRectangle',
+        if (borderSides == null) 'border': sideToJson(side),
+        // Version 2 only knows these.
+        'borderSides': (borderSides ?? RectangleBorderSides.all(side)).toJson(),
+        'borderRadius': cornersToJson(borderRadius),
+      };
+
+  /// The same shape, except for what is given.
+  ///
+  /// A new [side] replaces the [borderSides].
+  @override
+  RoundedRectangleShapeBorder copyWith({
+    BorderSide? side,
+    BorderRadiusGeometry? borderRadius,
+    RectangleBorderSides? borderSides,
+  }) {
     return RoundedRectangleShapeBorder(
-        borderSides: borders ?? borderSides,
-        borderRadius: borderRadius ?? this.borderRadius);
+      side: side ?? super.side,
+      borderRadius: borderRadius ?? this.borderRadius,
+      borderSides: borderSides ?? (side == null ? this.borderSides : null),
+    );
   }
 
   @override
-  bool isSameMorphGeometry(MorphableShapeBorder shape) {
-    return shape is RectangleShapeBorder ||
-        shape is RoundedRectangleShapeBorder;
+  RoundedRectangleShapeBorder scale(double t) => RoundedRectangleShapeBorder(
+        side: super.side.scaled(t),
+        borderRadius: borderRadius * t,
+        borderSides: borderSides?.scale(t),
+      );
+
+  @override
+  bool isSameMorphGeometry(MorphableShapeBorder shape) =>
+      shape is RectangleShapeBorder || shape is RoundedRectangleShapeBorder;
+
+  @override
+  DynamicPath generateOuterDynamicPath(Rect rect,
+          {TextDirection? textDirection}) =>
+      _pathOf(fitCorners(rect, borderRadius.resolve(textDirection)), rect.size);
+
+  /// Each corner has a node where one side ends and the next one starts.
+  static DynamicPath _pathOf(RRect box, Size size) {
+    final nodes = <DynamicNode>[];
+    void addCorner(Radius radius, double x, double y, double startAngle) {
+      final ellipse = Rect.fromCenter(
+          center: Offset(x, y), width: 2 * radius.x, height: 2 * radius.y);
+      final sum = radius.x + radius.y;
+      final share = sum == 0
+          ? 0.5
+          : (startAngle.abs() == pi / 2 ? radius.x : radius.y) / sum;
+      final middle = share * pi / 2;
+      nodes.addArc(ellipse, startAngle, middle, splitTimes: 0);
+      final [_, control1, control2, end] = arcToCubics(
+          ellipse, startAngle + middle, pi / 2 - middle,
+          splitTimes: 0);
+      nodes.cubicTo(control1, control2, end);
+    }
+
+    addCorner(box.trRadius, box.right - box.trRadiusX, box.top + box.trRadiusY,
+        -pi / 2);
+    addCorner(
+        box.brRadius, box.right - box.brRadiusX, box.bottom - box.brRadiusY, 0);
+    addCorner(box.blRadius, box.left + box.blRadiusX,
+        box.bottom - box.blRadiusY, pi / 2);
+    addCorner(
+        box.tlRadius, box.left + box.tlRadiusX, box.top + box.tlRadiusY, pi);
+    return DynamicPath(size: size, nodes: nodes);
   }
 
   @override
-  EdgeInsetsGeometry get dimensions => EdgeInsets.only(
-      top: borderSides.top.width,
-      bottom: borderSides.bottom.width,
-      left: borderSides.left.width,
-      right: borderSides.right.width);
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is RoundedRectangleShapeBorder &&
+          other.runtimeType == runtimeType &&
+          other.side == side &&
+          other.borderRadius == borderRadius &&
+          other.borderSides == borderSides;
 
   @override
-  List<Color> borderFillColors() {
-    List<Color> rst = [];
-    rst.addAll(List.generate(3, (index) => borderSides.top.color));
-    rst.addAll(List.generate(3, (index) => borderSides.right.color));
-    rst.addAll(List.generate(3, (index) => borderSides.bottom.color));
-    rst.addAll(List.generate(3, (index) => borderSides.left.color));
-    return rotateList(rst, 2).cast<Color>();
-  }
+  int get hashCode => Object.hash(side, borderRadius, borderSides);
+}
 
-  @override
-  List<Gradient?> borderFillGradients() {
-    List<Gradient?> rst = [];
-    rst.addAll(List.generate(3, (index) => borderSides.top.gradient));
-    rst.addAll(List.generate(3, (index) => borderSides.right.gradient));
-    rst.addAll(List.generate(3, (index) => borderSides.bottom.gradient));
-    rst.addAll(List.generate(3, (index) => borderSides.left.gradient));
-    return rotateList(rst, 2).cast<Gradient?>();
-  }
+double _widthOf(BorderSide side) =>
+    side.style == BorderStyle.none ? 0 : side.width;
 
-  static double epsilon = 0.0000001;
-
-  @override
-  DynamicPath generateInnerDynamicPath(Rect rect) {
-    Size size = rect.size;
-
-    double leftSideWidth = borderSides.left.width;
-    double rightSideWidth = borderSides.right.width;
-    double topSideWidth = borderSides.top.width;
-    double bottomSideWidth = borderSides.bottom.width;
-
-    BorderRadius borderRadius = this.borderRadius.toBorderRadius(size: size);
-
-    double topLeftRadius = borderRadius.topLeft.x;
-    double topRightRadius = borderRadius.topRight.x;
-
-    double bottomLeftRadius = borderRadius.bottomLeft.x;
-    double bottomRightRadius = borderRadius.bottomRight.x;
-
-    double leftTopRadius = borderRadius.topLeft.y;
-    double leftBottomRadius = borderRadius.bottomLeft.y;
-
-    double rightTopRadius = borderRadius.topRight.y;
-    double rightBottomRadius = borderRadius.bottomRight.y;
-
-    ///Handling the case when either the border with or
-    ///corner radius is too big
-    double topTotal =
-        max(topLeftRadius, leftSideWidth) + max(topRightRadius, rightSideWidth);
-    double bottomTotal = max(bottomLeftRadius, leftSideWidth) +
-        max(bottomRightRadius, rightSideWidth);
-    double leftTotal = max(leftTopRadius, topSideWidth) +
-        max(leftBottomRadius, bottomSideWidth);
-    double rightTotal = max(rightTopRadius, topSideWidth) +
-        max(rightBottomRadius, bottomSideWidth);
-
-    if (max(topTotal, bottomTotal) > size.width ||
-        max(leftTotal, rightTotal) > size.height) {
-      double resizeRatio = min(size.width / max(topTotal, bottomTotal),
-          size.height / max(leftTotal, rightTotal));
-
-      topLeftRadius *= resizeRatio;
-      topRightRadius *= resizeRatio;
-      bottomLeftRadius *= resizeRatio;
-      bottomRightRadius *= resizeRatio;
-      leftSideWidth *= resizeRatio;
-      rightSideWidth *= resizeRatio;
-
-      leftTopRadius *= resizeRatio;
-      rightTopRadius *= resizeRatio;
-      leftBottomRadius *= resizeRatio;
-      rightBottomRadius *= resizeRatio;
-      topSideWidth *= resizeRatio;
-      bottomSideWidth *= resizeRatio;
-    }
-
-    final double left = rect.left;
-    final double top = rect.top;
-    final double bottom = rect.bottom;
-    final double right = rect.right;
-
-    List<DynamicNode> nodes = [];
-
-    double r1, r2, sweep1;
-    Rect centerRect;
-
-    r1 = max(epsilon, 2 * topRightRadius - 2 * rightSideWidth);
-    r2 = max(epsilon, 2 * rightTopRadius - 2 * topSideWidth);
-    centerRect = Rect.fromCenter(
-        center: Offset(right - max(topRightRadius, rightSideWidth),
-            top + max(rightTopRadius, topSideWidth)),
-        width: r1,
-        height: r2);
-    sweep1 = r1 / (r1 + r2) * pi / 2;
-    nodes.addArc(centerRect, -pi / 2, sweep1, splitTimes: 0);
-    List<Offset> points = arcToCubicBezier(
-        centerRect, -pi / 2 + sweep1, pi / 2 - sweep1,
-        splitTimes: 0);
-    for (int i = 0; i < points.length; i += 4) {
-      nodes.cubicTo(points[i + 1], points[i + 2], points[i + 3]);
-    }
-
-    r1 = max(epsilon, 2 * bottomRightRadius - 2 * rightSideWidth);
-    r2 = max(epsilon, 2 * rightBottomRadius - 2 * bottomSideWidth);
-    centerRect = Rect.fromCenter(
-        center: Offset(right - max(bottomRightRadius, rightSideWidth),
-            bottom - max(rightBottomRadius, bottomSideWidth)),
-        width: r1,
-        height: r2);
-    sweep1 = r2 / (r1 + r2) * pi / 2;
-    nodes.addArc(centerRect, 0, sweep1, splitTimes: 0);
-    points = arcToCubicBezier(centerRect, 0 + sweep1, pi / 2 - sweep1,
-        splitTimes: 0);
-    for (int i = 0; i < points.length; i += 4) {
-      nodes.cubicTo(points[i + 1], points[i + 2], points[i + 3]);
-    }
-
-    r1 = max(epsilon, 2 * bottomLeftRadius - 2 * leftSideWidth);
-    r2 = max(epsilon, 2 * leftBottomRadius - 2 * bottomSideWidth);
-    centerRect = Rect.fromCenter(
-        center: Offset(left + max(leftSideWidth, bottomLeftRadius),
-            bottom - max(bottomSideWidth, leftBottomRadius)),
-        width: r1,
-        height: r2);
-    sweep1 = r1 / (r1 + r2) * pi / 2;
-    nodes.addArc(centerRect, pi / 2, sweep1, splitTimes: 0);
-    points = arcToCubicBezier(centerRect, pi / 2 + sweep1, pi / 2 - sweep1,
-        splitTimes: 0);
-    for (int i = 0; i < points.length; i += 4) {
-      nodes.cubicTo(points[i + 1], points[i + 2], points[i + 3]);
-    }
-
-    r1 = max(epsilon, 2 * topLeftRadius - 2 * leftSideWidth);
-    r2 = max(epsilon, 2 * leftTopRadius - 2 * topSideWidth);
-    centerRect = Rect.fromCenter(
-        center: Offset(left + max(leftSideWidth, topLeftRadius),
-            top + max(topSideWidth, leftTopRadius)),
-        width: r1,
-        height: r2);
-    sweep1 = r2 / (r1 + r2) * pi / 2;
-    nodes.addArc(centerRect, pi, sweep1, splitTimes: 0);
-    points = arcToCubicBezier(centerRect, pi + sweep1, pi / 2 - sweep1,
-        splitTimes: 0);
-    for (int i = 0; i < points.length; i += 4) {
-      nodes.cubicTo(points[i + 1], points[i + 2], points[i + 3]);
-    }
-
-    return DynamicPath(size: rect.size, nodes: nodes);
-  }
-
-  @override
-  DynamicPath generateOuterDynamicPath(Rect rect) {
-    Size size = rect.size;
-    List<DynamicNode> nodes = [];
-
-    final double left = rect.left;
-    final double top = rect.top;
-    final double bottom = rect.bottom;
-    final double right = rect.right;
-
-    double leftSideWidth = borderSides.left.width;
-    double rightSideWidth = borderSides.right.width;
-    double topSideWidth = borderSides.top.width;
-    double bottomSideWidth = borderSides.bottom.width;
-
-    BorderRadius borderRadius = this.borderRadius.toBorderRadius(size: size);
-
-    double topLeftRadius = borderRadius.topLeft.x;
-    double topRightRadius = borderRadius.topRight.x;
-
-    double bottomLeftRadius = borderRadius.bottomLeft.x;
-    double bottomRightRadius = borderRadius.bottomRight.x;
-
-    double leftTopRadius = borderRadius.topLeft.y;
-    double leftBottomRadius = borderRadius.bottomLeft.y;
-
-    double rightTopRadius = borderRadius.topRight.y;
-    double rightBottomRadius = borderRadius.bottomRight.y;
-
-    ///Handling the case when either the border with or
-    ///corner radius is too big
-    double topTotal =
-        max(topLeftRadius, leftSideWidth) + max(topRightRadius, rightSideWidth);
-    double bottomTotal = max(bottomLeftRadius, leftSideWidth) +
-        max(bottomRightRadius, rightSideWidth);
-    double leftTotal = max(leftTopRadius, topSideWidth) +
-        max(leftBottomRadius, bottomSideWidth);
-    double rightTotal = max(rightTopRadius, topSideWidth) +
-        max(rightBottomRadius, bottomSideWidth);
-
-    if (max(topTotal, bottomTotal) > size.width ||
-        max(leftTotal, rightTotal) > size.height) {
-      double resizeRatio = min(size.width / max(topTotal, bottomTotal),
-          size.height / max(leftTotal, rightTotal));
-
-      topLeftRadius *= resizeRatio;
-      topRightRadius *= resizeRatio;
-      bottomLeftRadius *= resizeRatio;
-      bottomRightRadius *= resizeRatio;
-      leftSideWidth *= resizeRatio;
-      rightSideWidth *= resizeRatio;
-
-      leftTopRadius *= resizeRatio;
-      rightTopRadius *= resizeRatio;
-      leftBottomRadius *= resizeRatio;
-      rightBottomRadius *= resizeRatio;
-      topSideWidth *= resizeRatio;
-      bottomSideWidth *= resizeRatio;
-    }
-
-    double r1, r2, sweep1;
-    Rect centerRect;
-
-    r1 = 2 * topRightRadius;
-    r2 = 2 * rightTopRadius;
-    centerRect = Rect.fromCenter(
-        center: Offset(right - topRightRadius, top + rightTopRadius),
-        width: r1,
-        height: r2);
-    sweep1 = r1 / (r1 + r2 + epsilon) * pi / 2;
-    nodes.addArc(centerRect, -pi / 2, sweep1, splitTimes: 0);
-    List<Offset> points = arcToCubicBezier(
-        centerRect, -pi / 2 + sweep1, pi / 2 - sweep1,
-        splitTimes: 0);
-    for (int i = 0; i < points.length; i += 4) {
-      nodes.cubicTo(points[i + 1], points[i + 2], points[i + 3]);
-    }
-
-    r1 = 2 * bottomRightRadius;
-    r2 = 2 * rightBottomRadius;
-    centerRect = Rect.fromCenter(
-        center: Offset(right - bottomRightRadius, bottom - rightBottomRadius),
-        width: r1,
-        height: r2);
-    sweep1 = r2 / (r1 + r2 + epsilon) * pi / 2;
-    nodes.addArc(centerRect, 0, sweep1, splitTimes: 0);
-    points = arcToCubicBezier(centerRect, 0 + sweep1, pi / 2 - sweep1,
-        splitTimes: 0);
-    for (int i = 0; i < points.length; i += 4) {
-      nodes.cubicTo(points[i + 1], points[i + 2], points[i + 3]);
-    }
-
-    r1 = 2 * bottomLeftRadius;
-    r2 = 2 * leftBottomRadius;
-    centerRect = Rect.fromCenter(
-        center: Offset(left + bottomLeftRadius, bottom - leftBottomRadius),
-        width: r1,
-        height: r2);
-    sweep1 = r1 / (r1 + r2 + epsilon) * pi / 2;
-    nodes.addArc(centerRect, pi / 2, sweep1, splitTimes: 0);
-    points = arcToCubicBezier(centerRect, pi / 2 + sweep1, pi / 2 - sweep1,
-        splitTimes: 0);
-    for (int i = 0; i < points.length; i += 4) {
-      nodes.cubicTo(points[i + 1], points[i + 2], points[i + 3]);
-    }
-
-    r1 = 2 * topLeftRadius;
-    r2 = 2 * leftTopRadius;
-    centerRect = Rect.fromCenter(
-        center: Offset(left + topLeftRadius, top + leftTopRadius),
-        width: r1,
-        height: r2);
-    sweep1 = r2 / (r1 + r2 + epsilon) * pi / 2;
-    nodes.addArc(centerRect, pi, sweep1, splitTimes: 0);
-    points = arcToCubicBezier(centerRect, pi + sweep1, pi / 2 - sweep1,
-        splitTimes: 0);
-    for (int i = 0; i < points.length; i += 4) {
-      nodes.cubicTo(points[i + 1], points[i + 2], points[i + 3]);
-    }
-
-    return DynamicPath(size: rect.size, nodes: nodes);
-  }
-
-  @override
-  bool operator ==(Object other) {
-    if (identical(this, other)) return true;
-    if (other.runtimeType != runtimeType) return false;
-    return other is RoundedRectangleShapeBorder &&
-        other.borderSides == borderSides &&
-        other.borderRadius == borderRadius;
-  }
-
-  @override
-  int get hashCode => Object.hash(borderSides, borderRadius);
+/// What the [sides] of a [shape] leave free. It has as many nodes as the shape.
+DynamicPath insideOfBorderSides(RoundedRectangleShapeBorder shape,
+    RectangleBorderSides sides, Rect rect, TextDirection? textDirection) {
+  final box = fitCorners(rect, shape.borderRadius.resolve(textDirection));
+  final left = _widthOf(sides.left), right = _widthOf(sides.right);
+  final top = _widthOf(sides.top), bottom = _widthOf(sides.bottom);
+  // Borders that are wider than the box meet in between.
+  final fit = [
+    1.0,
+    if (left + right > 0) rect.width / (left + right),
+    if (top + bottom > 0) rect.height / (top + bottom),
+  ].reduce(min);
+  final corner = Offset(left, top) * fit;
+  Radius inside(Radius radius, double x, double y) =>
+      Radius.elliptical(max(0, radius.x - x * fit), max(0, radius.y - y * fit));
+  return RoundedRectangleShapeBorder._pathOf(
+    fitCorners(
+      Rect.fromLTRB(
+          corner.dx,
+          corner.dy,
+          max(corner.dx, rect.width - right * fit),
+          max(corner.dy, rect.height - bottom * fit)),
+      BorderRadius.only(
+        topLeft: inside(box.tlRadius, left, top),
+        topRight: inside(box.trRadius, right, top),
+        bottomLeft: inside(box.blRadius, left, bottom),
+        bottomRight: inside(box.brRadius, right, bottom),
+      ),
+    ),
+    rect.size,
+  );
 }

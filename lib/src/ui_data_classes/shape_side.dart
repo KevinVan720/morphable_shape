@@ -1,2 +1,14 @@
-///represent a shape feature at one of the four side of a rectangle
-enum ShapeSide { bottom, top, left, right }
+/// An edge of the box of a shape.
+enum ShapeSide {
+  /// The edge at the bottom.
+  bottom,
+
+  /// The edge at the top.
+  top,
+
+  /// The edge on the left, also if the text runs from right to left.
+  left,
+
+  /// The edge on the right, also if the text runs from right to left.
+  right,
+}

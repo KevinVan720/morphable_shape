@@ -1,160 +1,109 @@
-import 'package:morphable_shape/src/common_includes.dart';
+import 'package:flutter/painting.dart';
+import 'package:morphable_shape/src/dynamic_path/dynamic_path.dart';
+import 'package:morphable_shape/src/morphable_shape_border.dart';
+import 'package:morphable_shape/src/ui_data_classes/shape_side.dart';
+import 'package:morphable_shape/src/utils/fractions.dart';
+import 'package:morphable_shape/src/utils/geometry.dart';
+import 'package:morphable_shape/src/utils/saved_shape.dart';
 
-///An arrow shape with a head and a tail
-class ArrowShapeBorder extends OutlinedShapeBorder {
-  final ShapeSide side;
-  final Dimension arrowHeight;
-  final Dimension tailWidth;
+/// An arrow that points at one edge of its box.
+class ArrowShapeBorder extends MorphableShapeBorder {
+  /// Creates an arrow that points at an [edge].
+  const ArrowShapeBorder({
+    BorderSide side = BorderSide.none,
+    this.edge = ShapeSide.right,
+    this.arrowHeightFraction = 0.25,
+    this.tailWidthFraction = 0.4,
+    @Deprecated('Use side. This will be removed in 4.0.0.') BorderSide? border,
+  })  : assert(
+            arrowHeightFraction >= 0 && arrowHeightFraction <= 1, notAFraction),
+        assert(tailWidthFraction >= 0 && tailWidthFraction <= 1, notAFraction),
+        super(side: border ?? side);
 
-  const ArrowShapeBorder(
-      {this.side = ShapeSide.right,
-      this.arrowHeight = const Length(25, unit: LengthUnit.percent),
-      this.tailWidth = const Length(40, unit: LengthUnit.percent),
-      super.border = DynamicBorderSide.none});
+  /// Reads what [toJson] has saved.
+  ///
+  /// The [size] of the box is only needed for a file of version 2 with a size in
+  /// pixels.
+  factory ArrowShapeBorder.fromJson(Map<dynamic, dynamic> map, {Size? size}) {
+    final saved = SavedShape(map, size);
+    final box = const ArrowShapeBorder().copyWith(edge: saved.edge('side'));
+    final shape = box.copyWith(
+      arrowHeightFraction: saved.fraction('arrowHeight', box.edge.depthIn),
+      tailWidthFraction: saved.fraction('tailWidth', box.edge.lengthIn),
+    );
+    return shape.copyWith(side: saved.borderOf(shape));
+  }
 
-  ArrowShapeBorder.fromJson(Map<String, dynamic> map)
-      : side = parseShapeSide(map["side"]) ?? ShapeSide.bottom,
-        arrowHeight = parseDimension(map['arrowHeight']) ??
-            const Length(25, unit: LengthUnit.percent),
-        tailWidth = parseDimension(map['tailWidth']) ??
-            const Length(40, unit: LengthUnit.percent),
-        super(
-            border: parseDynamicBorderSide(map["border"]) ??
-                DynamicBorderSide.none);
+  /// The edge that the arrow points at.
+  final ShapeSide edge;
+
+  /// How long the head of the arrow is, from 0 to 1. At 1, there is no tail.
+  final double arrowHeightFraction;
+
+  /// How wide the tail of the arrow is, from 0 to 1. At 1, it is as wide as the
+  /// head.
+  final double tailWidthFraction;
 
   @override
-  Map<String, dynamic> toJson() {
-    Map<String, dynamic> rst = {"type": "Arrow"};
-    rst.addAll(super.toJson());
-    rst["side"] = side.toJson();
-    rst["arrowHeight"] = arrowHeight.toJson();
-    rst["tailWidth"] = tailWidth.toJson();
-    return rst;
-  }
+  Map<String, dynamic> toJson() => {
+        'type': 'Arrow',
+        'border': sideToJson(side),
+        'side': edge.name,
+        'arrowHeight': fractionToJson(arrowHeightFraction),
+        'tailWidth': fractionToJson(tailWidthFraction),
+      };
 
   @override
   ArrowShapeBorder copyWith({
-    ShapeSide? side,
-    Dimension? arrowHeight,
-    Dimension? tailWidth,
-    DynamicBorderSide? border,
+    BorderSide? side,
+    ShapeSide? edge,
+    double? arrowHeightFraction,
+    double? tailWidthFraction,
   }) {
     return ArrowShapeBorder(
-        side: side ?? this.side,
-        arrowHeight: arrowHeight ?? this.arrowHeight,
-        tailWidth: tailWidth ?? this.tailWidth,
-        border: border ?? this.border);
+      side: side ?? this.side,
+      edge: edge ?? this.edge,
+      arrowHeightFraction: arrowHeightFraction ?? this.arrowHeightFraction,
+      tailWidthFraction: tailWidthFraction ?? this.tailWidthFraction,
+    );
   }
 
   @override
-  bool isSameMorphGeometry(MorphableShapeBorder shape) {
-    return shape is ArrowShapeBorder && shape.side == side;
+  bool isSameMorphGeometry(MorphableShapeBorder shape) =>
+      shape is ArrowShapeBorder && shape.edge == edge;
+
+  @override
+  DynamicPath generateOuterDynamicPath(Rect rect,
+      {TextDirection? textDirection}) {
+    final width = edge.lengthIn(rect.size), length = edge.depthIn(rect.size);
+    final head = length * arrowHeightFraction.clamp(0.0, 1.0);
+    final left = width * (1 - tailWidthFraction.clamp(0.0, 1.0)) / 2;
+    final right = width - left;
+    return DynamicPath(size: rect.size, nodes: [
+      for (final (along, inside) in [
+        (width / 2, 0.0),
+        (width, head),
+        (right, head),
+        (right, length),
+        (left, length),
+        (left, head),
+        (0.0, head),
+      ])
+        DynamicNode(position: edge.pointIn(rect.size, along, inside)),
+    ]);
   }
 
   @override
-  DynamicPath generateOuterDynamicPath(Rect rect) {
-    List<DynamicNode> nodes = [];
-
-    Size size = rect.size;
-
-    double tailWidth, arrowHeight;
-    if (side.isHorizontal) {
-      arrowHeight =
-          this.arrowHeight.toPX(constraint: size.height).clamp(0, size.height);
-      tailWidth =
-          this.tailWidth.toPX(constraint: size.width).clamp(0, size.width);
-    } else {
-      arrowHeight =
-          this.arrowHeight.toPX(constraint: size.width).clamp(0, size.width);
-      tailWidth =
-          this.tailWidth.toPX(constraint: size.height).clamp(0, size.height);
-    }
-
-    switch (side) {
-      case ShapeSide.top:
-        {
-          nodes.add(DynamicNode(position: Offset(size.width / 2, 0)));
-          nodes.add(DynamicNode(position: Offset(size.width, arrowHeight)));
-          nodes.add(DynamicNode(
-              position: Offset(size.width / 2 + tailWidth / 2, arrowHeight)));
-          nodes.add(DynamicNode(
-              position: Offset(size.width / 2 + tailWidth / 2, size.height)));
-          nodes.add(DynamicNode(
-              position: Offset(size.width / 2 - tailWidth / 2, size.height)));
-          nodes.add(DynamicNode(
-              position: Offset(size.width / 2 - tailWidth / 2, arrowHeight)));
-          nodes.add(DynamicNode(position: Offset(0, arrowHeight)));
-        }
-        break;
-      case ShapeSide.bottom:
-        {
-          nodes.add(DynamicNode(position: Offset(size.width / 2, size.height)));
-          nodes
-              .add(DynamicNode(position: Offset(0, size.height - arrowHeight)));
-          nodes.add(DynamicNode(
-              position: Offset(
-                  size.width / 2 - tailWidth / 2, size.height - arrowHeight)));
-          nodes.add(
-              DynamicNode(position: Offset(size.width / 2 - tailWidth / 2, 0)));
-          nodes.add(
-              DynamicNode(position: Offset(size.width / 2 + tailWidth / 2, 0)));
-          nodes.add(DynamicNode(
-              position: Offset(
-                  size.width / 2 + tailWidth / 2, size.height - arrowHeight)));
-          nodes.add(DynamicNode(
-              position: Offset(size.width, size.height - arrowHeight)));
-        }
-        break;
-      case ShapeSide.left:
-        {
-          nodes.add(DynamicNode(position: Offset(0, size.height / 2)));
-          nodes.add(DynamicNode(position: Offset(arrowHeight, 0)));
-          nodes.add(DynamicNode(
-              position: Offset(arrowHeight, size.height / 2 - tailWidth / 2)));
-          nodes.add(DynamicNode(
-              position: Offset(size.width, size.height / 2 - tailWidth / 2)));
-          nodes.add(DynamicNode(
-              position: Offset(size.width, size.height / 2 + tailWidth / 2)));
-          nodes.add(DynamicNode(
-              position: Offset(arrowHeight, size.height / 2 + tailWidth / 2)));
-          nodes.add(DynamicNode(position: Offset(arrowHeight, size.height)));
-        }
-        break;
-      case ShapeSide.right:
-        {
-          nodes.add(DynamicNode(position: Offset(size.width, size.height / 2)));
-          nodes.add(DynamicNode(
-              position: Offset(size.width - arrowHeight, size.height)));
-          nodes.add(DynamicNode(
-              position: Offset(
-                  size.width - arrowHeight, size.height / 2 + tailWidth / 2)));
-          nodes.add(DynamicNode(
-              position: Offset(0, size.height / 2 + tailWidth / 2)));
-          nodes.add(DynamicNode(
-              position: Offset(0, size.height / 2 - tailWidth / 2)));
-          nodes.add(DynamicNode(
-              position: Offset(
-                  size.width - arrowHeight, size.height / 2 - tailWidth / 2)));
-          nodes.add(DynamicNode(position: Offset(size.width - arrowHeight, 0)));
-        }
-
-        break;
-    }
-
-    return DynamicPath(size: rect.size, nodes: nodes);
-  }
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is ArrowShapeBorder &&
+          other.runtimeType == runtimeType &&
+          other.side == side &&
+          other.edge == edge &&
+          other.arrowHeightFraction == arrowHeightFraction &&
+          other.tailWidthFraction == tailWidthFraction;
 
   @override
-  bool operator ==(Object other) {
-    if (identical(this, other)) return true;
-    if (other.runtimeType != runtimeType) return false;
-    return other is ArrowShapeBorder &&
-        other.border == border &&
-        other.side == side &&
-        other.arrowHeight == arrowHeight &&
-        other.tailWidth == tailWidth;
-  }
-
-  @override
-  int get hashCode => Object.hash(border, side, arrowHeight, tailWidth);
+  int get hashCode =>
+      Object.hash(side, edge, arrowHeightFraction, tailWidthFraction);
 }

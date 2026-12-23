@@ -1,46 +1,48 @@
-import 'package:morphable_shape/src/common_includes.dart';
+import 'package:flutter/animation.dart';
+import 'package:morphable_shape/src/morphable_shape_border.dart';
+import 'package:morphable_shape/src/shape_borders/morph.dart';
+import 'package:morphable_shape/src/shape_borders/rectangle.dart';
 
-///Why is there no shapeTween?
-///Because to morph shape we need to know the rect at every time step,
-/// which can only be retrieved from a shapeBorder
+/// How to morph between two shapes.
+@Deprecated('There is only one way to morph now, so this can be left out.')
+enum MorphMethod {
+  /// This is what happens now, whatever the method is.
+  auto,
+
+  /// The same as [auto].
+  weighted,
+
+  /// The same as [auto].
+  unweighted,
+}
+
+/// Morphs between two shapes, for your own animations. If one of them is null, it
+/// is a rectangle.
+///
+/// If one of them can be a shape of Flutter, use the `ShapeBorderTween` of its
+/// Material library instead, which does the same.
 class MorphableShapeBorderTween extends Tween<MorphableShapeBorder?> {
-  MorphShapeData? data;
+  /// Creates a tween from the shape [begin] to the shape [end].
+  MorphableShapeBorderTween({
+    super.begin,
+    super.end,
+    @Deprecated('There is only one way to morph now, so this can be left out.')
+    // ignore: deprecated_member_use_from_same_package
+    this.method = MorphMethod.auto,
+  });
+
+  /// This has no effect.
+  @Deprecated('There is only one way to morph now, so this can be left out.')
   MorphMethod method;
-  MorphableShapeBorderTween(
-      {super.begin, super.end, this.method = MorphMethod.auto});
+
+  @override
+  MorphableShapeBorder? transform(double t) => lerp(t);
 
   @override
   MorphableShapeBorder? lerp(double t) {
-    if (begin == null && end == null) {
-      return null;
-    }
-
-    ///a missing shape is morphed from/to a rectangle, a morph shape (e.g. the
-    ///current value of an interrupted animation) is replaced by its own
-    ///begin/end shape
-    MorphableShapeBorder beginShape = switch (begin) {
-      null => const RectangleShapeBorder(),
-      MorphShapeBorder morph => morph.morphData.begin,
-      MorphableShapeBorder shape => shape,
-    };
-    MorphableShapeBorder endShape = switch (end) {
-      null => const RectangleShapeBorder(),
-      MorphShapeBorder morph => morph.morphData.end,
-      MorphableShapeBorder shape => shape,
-    };
-
-    ///the morph data is expensive to compute, only do it when the shapes change
-    if (data == null ||
-        data!.begin != beginShape ||
-        data!.end != endShape ||
-        data!.method != method) {
-      data = MorphShapeData(
-          begin: beginShape,
-          end: endShape,
-          boundingBox: const Rect.fromLTRB(0, 0, 100, 100),
-          method: method);
-      DynamicPathMorph.sampleBorderPathsFromShape(data!);
-    }
-    return MorphShapeBorder(t: t, morphData: data!);
+    if (begin == null && end == null) return null;
+    const rectangle = RectangleShapeBorder();
+    return MorphShapeBorder.lerp(begin ?? rectangle, end ?? rectangle, t)
+        as MorphableShapeBorder;
   }
 }

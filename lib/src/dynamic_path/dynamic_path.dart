@@ -1,379 +1,212 @@
-import 'package:morphable_shape/src/common_includes.dart';
+import 'dart:math';
 
-///A single point with two possible control points
+import 'package:flutter/painting.dart';
+import 'package:flutter_class_parser/flutter_class_parser.dart';
+import 'package:morphable_shape/src/morph/outline.dart';
+import 'package:morphable_shape/src/utils/geometry.dart';
+
+/// A point of a [DynamicPath], with the control points of the curves next to it.
 class DynamicNode {
-  Offset position;
-  Offset? prev;
-  Offset? next;
-
+  /// Creates a node. The line to another node is straight if neither of them has
+  /// a control point on that side.
   DynamicNode({required this.position, this.prev, this.next});
 
-  DynamicNode.fromJson(Map<String, dynamic> map)
-      : position = parseOffset(map["pos"]) ?? Offset.zero,
-        prev = parseOffset(map["prev"]),
-        next = parseOffset(map["next"]);
+  /// Reads what [toJson] has saved.
+  DynamicNode.fromJson(Map<dynamic, dynamic> map)
+      : position = _offset(map['pos']) ?? Offset.zero,
+        prev = _offset(map['prev']),
+        next = _offset(map['next']);
 
-  Map<String, dynamic> toJson() {
-    Map<String, dynamic> rst = {};
-    rst["pos"] = position.toJson();
-    rst.updateNotNull("prev", prev?.toJson());
-    rst.updateNotNull("next", next?.toJson());
-    return rst;
-  }
+  static Offset? _offset(Object? saved) =>
+      parseOffset(saved is Map<dynamic, dynamic> ? saved : null);
+
+  /// The node as a map that can be encoded as JSON.
+  Map<String, dynamic> toJson() => {
+        'pos': position.toJson(),
+        if (prev case final prev?) 'prev': prev.toJson(),
+        if (next case final next?) 'next': next.toJson(),
+      };
+
+  /// Where the node is.
+  Offset position;
+
+  /// The control point of the curve that ends here.
+  Offset? prev;
+
+  /// The control point of the curve that starts here.
+  Offset? next;
 }
 
-///A Bezier path with either straight line or cubic Bezier line
-///This is the key component of this package, especially for morphing
-///Instead of constructing a Path object directly like others do, we construct a DynamicPath
-///instead, which remembers all its control points.
+/// The outline of a shape: a closed line through [nodes], in a box that goes from
+/// [Offset.zero] to [size].
+///
+/// Between two nodes, it is straight or a cubic Bézier curve. Everything has to be
+/// inside of the box: what isn't is moved to its edge.
 class DynamicPath {
-  static double boxBoundingTolerance = 0.001;
-  static int defaultPointPrecision = 3;
+  /// Creates a path through [nodes].
+  ///
+  /// If a control point is outside of the box, its curve is first split until the
+  /// new control points are inside, or close to it.
+  DynamicPath({required this.size, required this.nodes}) {
+    // There is nothing to fit into an empty box.
+    if (!size.isEmpty) {
+      final tolerance = max(size.shortestSide * boxBoundingTolerance, 1e-6);
+      final box = (Offset.zero & size).inflate(tolerance);
+      for (final node in nodes) {
+        if (!box.contains(node.position)) {
+          _moveTo(node, node.position.clampTo(size));
+        }
+      }
+      for (int i = 0; i < 20; i++) {
+        final outside = nodes.indexWhere((node) => [node.prev, node.next]
+            .nonNulls
+            .any((point) => !box.contains(point)));
+        if (outside == -1) break;
+        final prev = nodes[outside].prev;
+        _split(prev != null && !box.contains(prev)
+            ? (outside - 1) % nodes.length
+            : outside);
+      }
+    }
+    for (final node in nodes) {
+      _moveTo(node, node.position.clampTo(size));
+    }
+  }
 
-  ///absolute lower bound of the tolerance used for very small sizes, so that
-  ///floating point noise is not mistaken for points out of bounds
-  static const double _minimumBoxBoundingTolerance = 1e-6;
+  /// How far a point can be outside of the box, as a share of its shorter side.
+  static const double boxBoundingTolerance = 0.001;
 
+  /// The number of decimals of all points.
+  static const int defaultPointPrecision = 3;
+
+  /// The size of the box.
   Size size;
+
+  /// The points that the path goes through, clockwise.
   List<DynamicNode> nodes;
 
-  DynamicPath({required this.size, required this.nodes}) {
-    ///Some control points may lie outside the bounding rect, in this case,
-    ///I break the involved Bezier line segment into two so that the new control points may be inside
-    ///the bounding box or move closer to it. Repeat this process to get an optimal result
-    ///max 20 times trial, 1% tolerance
-    ///
-    ///Nothing can be fitted into an empty size, the points are only clamped
-    ///below in that case.
-    if (!size.isEmpty) {
-      double tolerance = max(
-          min(size.width, size.height) * boxBoundingTolerance,
-          _minimumBoxBoundingTolerance);
-      Rect bound = Rect.fromLTRB(-tolerance, -tolerance, size.width + tolerance,
-          size.height + tolerance);
-      int outlierIndex = getOutlierIndex(bound: bound);
-      int iteration = 0;
+  /// The path as a map that can be encoded as JSON. To read it, use
+  /// `parseDynamicPath`.
+  Map<String, dynamic> toJson() => {
+        'size': size.toJson(),
+        'nodes': [for (final node in nodes) node.toJson()],
+      };
 
-      while (outlierIndex != -1 && iteration < 20) {
-        int splitIndex = outlierIndex;
-        if (!bound.contains(nodes[outlierIndex].prev ?? Offset.zero)) {
-          splitIndex = (outlierIndex - 1) % nodes.length;
-        }
-        int nextIndex = (splitIndex + 1) % nodes.length;
-        List<Offset> controlPoints = getNextPathControlPointsAt(splitIndex);
+  /// Another path with the same nodes.
+  DynamicPath copy() => DynamicPath(size: size, nodes: [])
+    ..nodes = [
+      for (final node in nodes)
+        DynamicNode(position: node.position, prev: node.prev, next: node.next),
+    ];
 
-        List<Offset> splitControlPoints;
-        if (controlPoints.length >= 4) {
-          splitControlPoints = splitCubicAt(0.5, controlPoints);
-          nodes[splitIndex].next = splitControlPoints[1];
-          nodes[nextIndex].prev = splitControlPoints[5];
-          nodes.insert(
-              nextIndex,
-              DynamicNode(
-                  position: splitControlPoints[3],
-                  prev: splitControlPoints[2],
-                  next: splitControlPoints[4]));
-        }
-        outlierIndex = getOutlierIndex(bound: bound);
-        iteration++;
-      }
-    }
-
-    ///Effectively force the points and control points to all lie within the bounding rect
-    ///also round the offsets by a fixed precision
-    for (int index = 0; index < nodes.length; index++) {
-      moveNodeBy(index, Offset.zero);
-      nodes[index].position =
-          nodes[index].position.roundWithPrecision(defaultPointPrecision);
-      nodes[index].prev =
-          nodes[index].prev?.roundWithPrecision(defaultPointPrecision);
-      nodes[index].next =
-          nodes[index].next?.roundWithPrecision(defaultPointPrecision);
-    }
+  /// Cuts the curve after a node in half. Straight lines stay as they are.
+  void _split(int index) {
+    final points = getNextPathControlPointsAt(index);
+    if (points.length < 4) return;
+    final next = (index + 1) % nodes.length;
+    final halves = splitCubicAt(0.5, points);
+    nodes[index].next = halves[1];
+    nodes[next].prev = halves[5];
+    nodes.insert(next,
+        DynamicNode(position: halves[3], prev: halves[2], next: halves[4]));
   }
 
-  Map<String, dynamic> toJson() {
-    Map<String, dynamic> rst = {};
-    rst["size"] = size.toJson();
-    rst["nodes"] = nodes.map((e) => e.toJson()).toList();
-    return rst;
+  /// Moves a node to a [position], and its control points with it.
+  void _moveTo(DynamicNode node, Offset position) {
+    final way = position - node.position;
+    Offset? moved(Offset? control) => control == null
+        ? null
+        : (control + way).clampTo(size).round(defaultPointPrecision);
+    node.position = position.round(defaultPointPrecision);
+    node.prev = moved(node.prev);
+    node.next = moved(node.next);
   }
 
-  int getOutlierIndex({required Rect bound}) {
-    int outlierIndex = -1;
-    for (int index = 0; index < nodes.length; index++) {
-      if (!bound.contains(nodes[index].position) ||
-          !bound.contains(nodes[index].prev ?? Offset.zero) ||
-          !bound.contains(nodes[index].next ?? Offset.zero)) {
-        outlierIndex = index;
-        break;
-      }
-    }
-    return outlierIndex;
-  }
-
+  /// Joins nodes that are in the same place.
   void removeOverlappingNodes() {
-    if (nodes.isNotEmpty) {
-      double pointGroupWeight = 1;
-      List<DynamicNode> newNodes = [nodes[0]];
-      for (int i = 0; i < nodes.length; i++) {
-        if ((nodes[i].position - newNodes.last.position).distance <
-            boxBoundingTolerance * size.shortestSide) {
-          newNodes.last.next = nodes[i].next;
-          newNodes.last.position +=
-              (nodes[i].position - newNodes.last.position) /
-                  (pointGroupWeight + 1);
-          pointGroupWeight++;
-        } else if (i == nodes.length - 1 &&
-            (nodes[i].position - newNodes.first.position).distance <
-                boxBoundingTolerance * size.shortestSide) {
-          newNodes.first.prev = nodes[i].prev;
-        } else {
-          newNodes.add(nodes[i]);
-          pointGroupWeight = 1;
-        }
+    final tolerance = boxBoundingTolerance * size.shortestSide;
+    bool areJoined(DynamicNode a, DynamicNode b) =>
+        (a.position - b.position).distance < tolerance;
+    final left = <DynamicNode>[];
+    for (final node in nodes) {
+      if (left.isEmpty || !areJoined(left.last, node)) {
+        left.add(node);
+      } else {
+        left.last.next = node.next;
       }
-      nodes = newNodes;
     }
+    // The path is closed, so the first node comes after the last one.
+    if (left.length > 1 && areJoined(left.last, left.first)) {
+      left.first.prev = left.removeLast().prev;
+    }
+    nodes = left;
   }
 
-  ///used to try implement multi colored borders
-  ///does not work great with concave shapes
-  /*
-  Offset getCenterOfMass() {
-    Offset center = Offset.zero;
-    nodes.forEach((element) {
-      center += element.position;
-    });
-    return center / nodes.length.toDouble();
-  }
-
-  void rotate(double angle) {
-    Offset center = getCenterOfMass();
-    nodes.forEach((element) {
-      element.position =
-          element.position.rotateAround(pivot: center, angle: angle);
-      if (element.prev != null) {
-        element.prev = element.prev!.rotateAround(pivot: center, angle: angle);
-      }
-      if (element.next != null) {
-        element.next = element.next!.rotateAround(pivot: center, angle: angle);
-      }
-    });
-  }
-
-  void shift(Offset shift) {
-    nodes.forEach((element) {
-      element.position = element.position + shift;
-      if (element.prev != null) {
-        element.prev = element.prev! + shift;
-      }
-      if (element.next != null) {
-        element.next = element.next! + shift;
-      }
-    });
-  }
-  */
-
+  /// Stretches the path to a [newSize].
   void resize(Size newSize) {
-    ///all the points of a path without width (or height) are clamped to 0 in
-    ///that direction, there is nothing to scale (and dividing by 0 gives NaN)
-    double scaleX = size.width == 0 ? 1.0 : newSize.width / size.width;
-    double scaleY = size.height == 0 ? 1.0 : newSize.height / size.height;
-    for (final DynamicNode node in nodes) {
-      node.position = node.position.scale(scaleX, scaleY);
-      node.prev = node.prev?.scale(scaleX, scaleY);
-      node.next = node.next?.scale(scaleX, scaleY);
+    // A path without a width has nothing to stretch.
+    final x = size.width == 0 ? 1.0 : newSize.width / size.width;
+    final y = size.height == 0 ? 1.0 : newSize.height / size.height;
+    for (final node in nodes) {
+      node.position = node.position.scale(x, y).round(defaultPointPrecision);
+      node.prev = node.prev?.scale(x, y).round(defaultPointPrecision);
+      node.next = node.next?.scale(x, y).round(defaultPointPrecision);
     }
     size = newSize;
   }
 
+  /// A copy of a node that always has both control points. Those of straight lines
+  /// are on the line.
   DynamicNode getNodeWithControlPoints(int index) {
-    DynamicNode newNode = DynamicNode(
-        position: nodes[index].position,
-        prev: nodes[index].prev,
-        next: nodes[index].next);
-
-    if (newNode.prev == null) {
-      int prevIndex = (index - 1) % nodes.length;
-      newNode.prev =
-          newNode.position + (nodes[prevIndex].position - newNode.position) / 3;
-    }
-    if (newNode.next == null) {
-      int nextIndex = (index + 1) % nodes.length;
-      newNode.next =
-          newNode.position + (nodes[nextIndex].position - newNode.position) / 3;
-    }
-
-    return newNode;
+    final DynamicNode(:position, :prev, :next) = nodes[index];
+    Offset towards(int other) =>
+        position + (nodes[other % nodes.length].position - position) / 3;
+    return DynamicNode(
+      position: position,
+      prev: prev ?? towards(index - 1),
+      next: next ?? towards(index + 1),
+    );
   }
 
-  void moveNodeTo(int index, Offset offset) {
-    DynamicNode node = nodes[index];
-    Offset diff =
-        (offset - node.position).roundWithPrecision(defaultPointPrecision);
-    node.position = offset;
-    node.position =
-        node.position.clamp(Offset.zero, Offset(size.width, size.height));
-    if (node.prev != null) {
-      node.prev = node.prev! + diff;
-      node.prev =
-          node.prev!.clamp(Offset.zero, Offset(size.width, size.height));
-    }
-    if (node.next != null) {
-      node.next = node.next! + diff;
-      node.next =
-          node.next!.clamp(Offset.zero, Offset(size.width, size.height));
-    }
-  }
+  /// Moves a node with its control points, as far as the box allows.
+  void moveNodeTo(int index, Offset offset) =>
+      _moveTo(nodes[index], offset.clampTo(size));
 
-  void moveNodeBy(int index, Offset offset) {
-    DynamicNode node = nodes[index];
-    Offset avalOffset = ((node.position + offset).clamp(
-                Offset.zero, Offset(size.width, size.height) + Offset.zero) -
-            node.position)
-        .roundWithPrecision(defaultPointPrecision);
-    node.position += avalOffset;
-    node.position = node.position
-        .clamp(Offset.zero, Offset(size.width, size.height) + Offset.zero);
+  /// Moves a node by an [offset], see [moveNodeTo].
+  void moveNodeBy(int index, Offset offset) =>
+      moveNodeTo(index, nodes[index].position + offset);
 
-    if (node.prev != null) {
-      node.prev = node.prev! + avalOffset;
-      node.prev = node.prev!
-          .clamp(Offset.zero, Offset(size.width, size.height) + Offset.zero);
-    }
-    if (node.next != null) {
-      node.next = node.next! + avalOffset;
-      node.next = node.next!
-          .clamp(Offset.zero, Offset(size.width, size.height) + Offset.zero);
-    }
-  }
-
-  ///Reserved for future more editing mode
-  /*
-  Offset? getIntersectPoint(Offset x1, Offset x2, Offset y1, Offset y2) {
-    Offset s1, s2;
-    s1=x2-x1;
-    s2=y2-y1;
-    double s,t;
-    s=(-s1.dy*(x1.dx-y1.dx)+s1.dx*(x1.dy-y1.dy))/(-s2.dx*s1.dy+s1.dx*s2.dy);
-    t=(-s2.dy*(x1.dx-y1.dx)+s2.dx*(x1.dy-y1.dy))/(-s2.dx*s1.dy+s1.dx*s2.dy);
-
-    if(s>=0 && s<=1 && t>=0 && t<=1) {
-      return x1+s1*t;
-    }
-    return null;
-  }
-  */
-
-  ///move either one of the control point of the node to offset
+  /// Moves one control point of a node, as far as the box allows.
   void moveNodeControlTo(int index, bool prev, Offset offset) {
-    DynamicNode node = nodes[index];
-    if (prev) {
-      node.prev = offset.roundWithPrecision(defaultPointPrecision);
-      node.prev =
-          node.prev!.clamp(Offset.zero, Offset(size.width, size.height));
-    } else {
-      node.next = offset.roundWithPrecision(defaultPointPrecision);
-      node.next =
-          node.next!.clamp(Offset.zero, Offset(size.width, size.height));
-    }
+    final control = offset.clampTo(size).round(defaultPointPrecision);
+    prev ? nodes[index].prev = control : nodes[index].next = control;
   }
 
-  ///Get the necessary points to draw the straight or cubic Bezier path at index
+  /// The start and the end of the line after a node. A curve also has two control
+  /// points between them.
   List<Offset> getNextPathControlPointsAt(int index) {
-    List<Offset> rst = [];
-    int nextIndex = (index + 1) % nodes.length;
-    Offset? control1 = nodes[index].next;
-    Offset? control2 = nodes[nextIndex].prev;
-    if (control1 != null && control2 != null) {
-      rst.add(nodes[index].position);
-      rst.add(control1);
-      rst.add(control2);
-      rst.add(nodes[nextIndex].position);
-    } else if (control1 != null && control2 == null) {
-      Offset tempControl2 = nodes[nextIndex].position +
-          (nodes[index].position - nodes[nextIndex].position) / 3;
-      rst.add(nodes[index].position);
-      rst.add(control1);
-      rst.add(tempControl2);
-      rst.add(nodes[nextIndex].position);
-    } else if (control1 == null && control2 != null) {
-      Offset tempControl1 = nodes[index].position +
-          (nodes[nextIndex].position - nodes[index].position) / 3;
-      rst.add(nodes[index].position);
-      rst.add(tempControl1);
-      rst.add(control2);
-      rst.add(nodes[nextIndex].position);
-    } else {
-      rst.add(nodes[index].position);
-      rst.add(nodes[nextIndex].position);
-    }
-    return rst;
+    final node = nodes[index], next = nodes[(index + 1) % nodes.length];
+    final start = node.position, end = next.position;
+    if (node.next == null && next.prev == null) return [start, end];
+    return [
+      start,
+      node.next ?? start + (end - start) / 3,
+      next.prev ?? end + (start - end) / 3,
+      end,
+    ];
   }
 
-  ///convert this to a Path
-  Path getPath(Size newSize) {
-    resize(newSize);
-    Path path = Path();
-    if (nodes.isNotEmpty) {
-      path.moveTo(nodes[0].position.dx, nodes[0].position.dy);
-    }
-    for (int i = 0; i < nodes.length; i++) {
-      List<Offset> controlPoints = getNextPathControlPointsAt(i);
-      if (controlPoints.length == 4) {
-        path.cubicTo(
-            controlPoints[1].dx,
-            controlPoints[1].dy,
-            controlPoints[2].dx,
-            controlPoints[2].dy,
-            controlPoints[3].dx,
-            controlPoints[3].dy);
-      } else {
-        path.lineTo(controlPoints[1].dx, controlPoints[1].dy);
-      }
-    }
+  /// This path, stretched to a [newSize].
+  Path getPath(Size newSize) =>
+      Outline.fromDynamicPath(copy()..resize(newSize)).toPathFromStart();
 
-    path.close();
-    return path;
-  }
-
-  ///give a rough estimation of the length of a cubic Bezier path
-  static double estimateCubicLength(List<Offset> controlPoints) {
-    Offset x0 = controlPoints[0];
-    Offset x1 = controlPoints[1];
-    Offset x2 = controlPoints[2];
-    Offset x3 = controlPoints[3];
-    if ((x0 - x3).distance < defaultPointPrecision) return (x0 - x3).distance;
-    return ((x3 - x0).distance +
-            (x1 - x0).distance +
-            (x2 - x1).distance +
-            (x3 - x2).distance) /
-        2;
-  }
-
-  ///split a cubic Bezier path at parameter t
+  /// Splits a curve at [t], from 0 to 1. The result has the points of both parts,
+  /// with the one between them only once.
   static List<Offset> splitCubicAt(double t, List<Offset> controlPoints) {
-    Offset x1 = controlPoints[0];
-    Offset x2 = controlPoints[1];
-    Offset x3 = controlPoints[2];
-    Offset x4 = controlPoints[3];
-    Offset x12, x23, x34, x123, x234, x1234;
-    x12 = (x2 - x1) * t + x1;
-    x23 = (x3 - x2) * t + x2;
-    x34 = (x4 - x3) * t + x3;
-    x123 = (x23 - x12) * t + x12;
-    x234 = (x34 - x23) * t + x23;
-    x1234 = (x234 - x123) * t + x123;
-    return [x1, x12, x123, x1234, x234, x34, x4];
-  }
-
-  double getPathLengthAt(int index) {
-    List<Offset> points = getNextPathControlPointsAt(index);
-    if (points.length == 4) {
-      return estimateCubicLength(points);
-    } else {
-      return (points[1] - points[0]).distance;
-    }
+    final [a, b, c, d] = controlPoints;
+    Offset between(Offset from, Offset to) => from + (to - from) * t;
+    final ab = between(a, b), bc = between(b, c), cd = between(c, d);
+    final abc = between(ab, bc), bcd = between(bc, cd);
+    return [a, ab, abc, between(abc, bcd), bcd, cd, d];
   }
 }
