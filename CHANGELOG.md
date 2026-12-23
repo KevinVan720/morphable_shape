@@ -1,4 +1,4 @@
-## [3.0.0] - Unreleased
+## [3.0.0] - 12.23.2026
 
 Sizes are plain numbers, shapes fit into all widgets of Flutter, and morphs are
 smoother. What you have written in pixels still compiles, and `dart fix --apply`
