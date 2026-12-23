@@ -8,8 +8,8 @@ import 'package:morphable_shape/src/ui_data_classes/shape_shadow.dart';
 /// Unlike a [ShapeDecoration], it can also have [insetShadows], and all shadows
 /// can have gradients.
 ///
-/// Only the [child] and the [decoration] react to taps, and only inside of the
-/// shape.
+/// Taps outside of the shape go to what is behind it. Inside they are for the
+/// [child], or for the [decoration] and the shadows if there are any.
 class DecoratedShadowedShape extends StatelessWidget {
   /// Creates a box with a shape. Without a [shape], it is a rectangle.
   const DecoratedShadowedShape({
@@ -40,19 +40,23 @@ class DecoratedShadowedShape extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final shape = this.shape ?? const RectangleShapeBorder();
+    final shadows = this.shadows ?? const [];
+    final insetShadows = this.insetShadows ?? const [];
+    final hasShadows = shadows.isNotEmpty || insetShadows.isNotEmpty;
     final textDirection = Directionality.maybeOf(context);
     return CustomPaint(
-      painter: _ShadowPainter(shape, textDirection, shadows ?? const []),
+      painter: _ShadowPainter(shape, textDirection, shadows),
       foregroundPainter: _BorderPainter(shape, textDirection),
       child: ClipPath(
         clipper: ShapeBorderClipper(shape: shape, textDirection: textDirection),
         // Nothing here may depend on what there is to draw, or the state of the
         // child would get lost.
         child: DecoratedBox(
-          decoration: decoration ?? const _NoDecoration(),
+          // An empty box takes all taps, like one of Flutter with a shadow.
+          decoration: decoration ??
+              (hasShadows ? const BoxDecoration() : const _NoDecoration()),
           child: CustomPaint(
-            painter: _InsetShadowPainter(
-                shape, textDirection, insetShadows ?? const []),
+            painter: _InsetShadowPainter(shape, textDirection, insetShadows),
             child: child,
           ),
         ),

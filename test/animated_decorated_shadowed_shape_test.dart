@@ -158,12 +158,13 @@ void main() {
     int behind = 0, inside = 0;
     Future<(int, int)> tapsWith({
       Decoration? decoration,
+      List<BoxShadow>? shadows,
+      List<BoxShadow>? insetShadows,
       Widget? child,
       required Offset at,
       required bool isAnimated,
     }) async {
       const shape = CircleShapeBorder(side: BorderSide(width: 2));
-      const shadows = [BoxShadow(blurRadius: 4)];
       behind = inside = 0;
       await tester.pumpWidget(Directionality(
         textDirection: TextDirection.ltr,
@@ -179,13 +180,13 @@ void main() {
                       shape: shape,
                       decoration: decoration,
                       shadows: shadows,
-                      insetShadows: shadows,
+                      insetShadows: insetShadows,
                       child: child)
                   : DecoratedShadowedShape(
                       shape: shape,
                       decoration: decoration,
                       shadows: shadows,
-                      insetShadows: shadows,
+                      insetShadows: insetShadows,
                       child: child),
             ]),
           ),
@@ -200,20 +201,27 @@ void main() {
     const corner = Offset(3, 3), middle = Offset(50, 50);
     final button = GestureDetector(
         behavior: HitTestBehavior.opaque, onTap: () => inside++);
+    const shadows = [BoxShadow(blurRadius: 4)];
     for (final isAnimated in const [false, true]) {
-      Future<(int, int)> taps(Offset at,
-              {Decoration? decoration, Widget? child}) =>
-          tapsWith(
-              at: at,
-              decoration: decoration,
-              child: child,
-              isAnimated: isAnimated);
-      expect(await taps(corner), (1, 0));
-      expect(await taps(middle), (1, 0));
-      expect(await taps(corner, decoration: red), (1, 0));
-      expect(await taps(middle, decoration: red), (0, 0));
-      expect(await taps(corner, child: button), (1, 0));
-      expect(await taps(middle, child: button), (0, 1));
+      for (final (decoration, shadows, insetShadows, child, inTheMiddle) in [
+        (null, null, null, null, (1, 0)),
+        (null, const <BoxShadow>[], const <BoxShadow>[], null, (1, 0)),
+        (red, null, null, null, (0, 0)),
+        (null, shadows, null, null, (0, 0)),
+        (null, null, shadows, null, (0, 0)),
+        (null, null, null, button, (0, 1)),
+        (red, shadows, shadows, button, (0, 1)),
+      ]) {
+        Future<(int, int)> tapsAt(Offset position) => tapsWith(
+            at: position,
+            decoration: decoration,
+            shadows: shadows,
+            insetShadows: insetShadows,
+            child: child,
+            isAnimated: isAnimated);
+        expect(await tapsAt(corner), (1, 0));
+        expect(await tapsAt(middle), inTheMiddle);
+      }
     }
   });
 

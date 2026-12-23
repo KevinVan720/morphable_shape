@@ -73,7 +73,7 @@ ClipPath(
 | `CircleShapeBorder` | Only its border. In a box that is not a square, it is an ellipse |
 | `PolygonShapeBorder` | How many sides it has, and its corners |
 | `StarShapeBorder` | How many corners it has, how deep it is cut in, and both kinds of corners |
-| `BubbleShapeBorder` | Where the arrow is, how large it is, and where it points |
+| `BubbleShapeBorder` | Its corners, and where the arrow is, how large it is and where it points |
 | `ArrowShapeBorder` | The direction, and the size of the head and the tail |
 | `ArcShapeBorder` | Which edge is an arc, and whether it goes out or in |
 | `TrapezoidShapeBorder` | Which edge is shorter, and by how much |
@@ -92,11 +92,10 @@ The name of a parameter tells you what its number means:
 ```dart
 const StarShapeBorder(corners: 5, insetFraction: 0.4, cornerRadius: 8)
 
-const BubbleShapeBorder(
-  edge: ShapeSide.left,
-  arrowHeight: 10,
-  arrowCenterFraction: 0.25,
-)
+const BubbleShapeBorder(edge: ShapeSide.left, arrowCenterFraction: 0.25)
+
+// The arrow stays 24 pixels from the left, no matter how wide the bubble is.
+const BubbleShapeBorder(arrowCenterFraction: 0, arrowOffset: 24)
 
 RectangleShapeBorder(
   borderRadius: BorderRadius.circular(16),
@@ -261,7 +260,8 @@ of what you have made. You can also use it
 Version 3 no longer needs the package `dimension`. Sizes are plain numbers and
 the classes of Flutter, and what you have written in pixels still compiles.
 
-1. Run `dart fix --apply`. This renames the border and the classes for corners.
+1. Run `dart fix --apply`. This renames the border, the radius of a bubble and
+   the classes for corners.
 2. Remove every `.toPXLength`.
 3. Change what is left:
 
@@ -272,6 +272,7 @@ the classes of Flutter, and what you have written in pixels still compiles.
 | Star, trapezoid: `inset: 40.toPercentLength` | `insetFraction: 0.4` |
 | Arrow: `arrowHeight`, `tailWidth` | `arrowHeightFraction`, `tailWidthFraction` |
 | Bubble: `arrowCenterPosition`, `arrowHeadPosition` | `arrowCenterFraction`, `arrowHeadFraction` |
+| Bubble: `arrowCenterPosition: 24.toPXLength` | `arrowCenterFraction: 0, arrowOffset: 24` |
 | Border: `begin`, `end`, `shift` | `beginFraction`, `endFraction`, `shiftFraction` |
 | Triangle: `DynamicOffset(0.toPercentLength, 100.toPercentLength)` | `Alignment.bottomLeft` |
 | A radius or another size in percent | Calculate it from the size of the box, for example in a `LayoutBuilder` |
@@ -279,6 +280,10 @@ the classes of Flutter, and what you have written in pixels still compiles.
 **Borders are now inside of the shape**, like those of Flutter. They used to be
 half outside. If you want that back, use
 `strokeAlign: BorderSide.strokeAlignCenter`.
+
+**The arrow of a bubble** is 12 pixels high and 20 wide if you don't change it. It
+used to grow with the bubble. It is also straight now, unless you give it an
+`arrowHeadFraction`.
 
 Shapes that were saved by version 2 still load, and look the same. If one of them
 has a radius in percent, tell `parseMorphableShapeBorder` the `size` of the box.

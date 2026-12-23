@@ -1,7 +1,8 @@
 ## [3.0.0] - Unreleased
 
 Sizes are plain numbers, shapes fit into all widgets of Flutter, and morphs are
-smoother. What you have written in pixels still compiles. The README tells you
+smoother. What you have written in pixels still compiles, and `dart fix --apply`
+changes the names of borders and corners for you. The README tells you
 [how to move from version 2](https://github.com/KevinVan720/morphable_shape#moving-from-version-2).
 
 ```dart
@@ -31,6 +32,8 @@ const StarShapeBorder(corners: 5, insetFraction: 0.4)
 - `borderRadius` also takes a `BorderRadiusDirectional`, and shapes follow the text direction.
 - `scale` works. It used to return the same shape.
 - `shadows` and `insetShadows` take every `BoxShadow`, and `DecoratedShadowedShape` takes every `ShapeBorder`.
+- Rounded boxes and ovals are drawn as fast as those of Flutter. With shadows, they used to take more than twice as long.
+- `BubbleShapeBorder` has an `arrowOffset`, which moves its arrow by pixels. So the arrow of a chat bubble can stay where it is while the text gets longer.
 
 **Morphing**
 
@@ -46,9 +49,11 @@ const StarShapeBorder(corners: 5, insetFraction: 0.4)
 - `RoundedRectangleShapeBorder`: no more black wedges in the round corners between a side with a border and one without.
 - `StarShapeBorder`: the same number of nodes on every platform. Rounding errors could remove some of them.
 - `DecoratedShadowedShape`: an inner shadow with a `spreadRadius` is as wide at the top and on the left as on the other sides. It used to be missing there.
+- `DecoratedShadowedShape`: on the web, an inner shadow no longer covers the whole shape. It also no longer throws if an outline is too complicated for Flutter to cut it out.
+- `DecoratedShadowedShape`: taps outside of the shape, such as at the corners of a circle, go to what is behind it. With shadows, the whole box used to take them.
 - `DecoratedShadowedShape`: the border follows if only the text direction changes, and the child keeps its state if a decoration comes or goes.
 - `AnimatedDecoratedShadowedShape`: shadows, shapes and decorations that are removed fade out instead of vanishing.
-- Reading JSON with values of a wrong type uses the default values. It used to throw.
+- Reading JSON with impossible values, or with values of a wrong type, uses the default values. It used to throw.
 
 **Breaking**
 
@@ -57,9 +62,11 @@ const StarShapeBorder(corners: 5, insetFraction: 0.4)
 - `side` is the border. The direction of a bubble, an arrow, an arc or a trapezoid is its `edge`.
 - Borders are inside of the shape, like those of Flutter. With `strokeAlign: BorderSide.strokeAlignCenter` they are half outside, as before.
 - The points of a `TriangleShapeBorder` are an `Alignment` instead of a `DynamicOffset`.
-- The arrow of a `BubbleShapeBorder` is 12 pixels high and 20 wide unless you change it. It used to grow with the bubble.
+- The arrow of a `BubbleShapeBorder` is 12 pixels high and 20 wide unless you change it. It used to grow with the bubble. Without an `arrowHeadFraction` it is straight, and no longer points at the middle.
+- The `borderRadius` of a `BubbleShapeBorder` is called `cornerRadius`, like that of the other shapes.
 - A shape of your own no longer has a `generateInnerDynamicPath`, and `generateOuterDynamicPath` gets the text direction. `OutlinedShapeBorder` and `FilledBorderShapeBorder` are gone, extend `MorphableShapeBorder`.
 - `MorphShapeBorder` is made of `begin`, `end` and `t`. There is only one way to morph, so `MorphMethod` and every `method` have no effect.
+- `DynamicPath.boxBoundingTolerance` and `defaultPointPrecision` can no longer be changed.
 - Removed `presetShapeMap` and the other presets, and everything that was only meant for this package: `DynamicPathMorph`, `MorphShapeData`, `BorderPaths`, the clippers, the functions that parse a part of a shape, and the extensions and functions for numbers, offsets and arcs.
 
 ## [2.0.1] - 10.16.2026
