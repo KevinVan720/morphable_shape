@@ -15,6 +15,7 @@ class MyApp extends StatelessWidget {
       theme: ThemeData(
         primarySwatch: Colors.amber,
         primaryColor: Colors.amber,
+        appBarTheme: const AppBarTheme(foregroundColor: Colors.white),
         sliderTheme: SliderTheme.of(context).copyWith(
           inactiveTrackColor: Colors.black.withValues(alpha: 0.2),
           thumbColor: Colors.amber,
