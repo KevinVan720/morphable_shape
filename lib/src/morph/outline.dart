@@ -4,6 +4,7 @@ import 'dart:typed_data';
 import 'package:flutter/painting.dart';
 import 'package:morphable_shape/src/dynamic_path/dynamic_path.dart';
 import 'package:morphable_shape/src/morph/path_reader.dart';
+import 'package:morphable_shape/src/morph/side_mover.dart';
 
 /// A closed outline made of lines and cubic Bézier curves.
 ///
@@ -192,26 +193,13 @@ class Outline {
     return transform(scale, scale, middle.dx, middle.dy);
   }
 
-  /// This polygon with its sides moved to the outside by a [distance].
+  /// This outline with its sides moved to the outside by a [distance], or to the
+  /// inside if it is negative.
   ///
-  /// Its corners stay sharp, up to the limit that a [Canvas] has for them.
-  Outline moveSides(double distance) {
-    final outside = signedArea < 0 ? -distance : distance;
-    final corners = [
-      for (int i = 0; i < length; i++)
-        () {
-          final a = _directionAround(i, -1), b = _directionAround(i, 1);
-          final turn = max(0.125, 1 + a.dx * b.dx + a.dy * b.dy);
-          return pointAt(i, 0) +
-              Offset(a.dy + b.dy, -a.dx - b.dx) * (outside / turn);
-        }(),
-    ];
-    final builder = OutlineBuilder();
-    for (int i = 0; i < length; i++) {
-      builder.add(corners[i], null, null, corners[(i + 1) % length]);
-    }
-    return builder.build();
-  }
+  /// A side that has no room left, such as the ones of a small round corner on the
+  /// inside of a wide border, vanishes. Corners stay sharp, up to the limit that a
+  /// [Canvas] has for them.
+  Outline moveSides(double distance) => SideMover(this, distance).move();
 
   /// The same outline, cut at the given places only.
   ///
@@ -244,6 +232,16 @@ class Outline {
       }
     }
     return Outline._(points, lines);
+  }
+
+  /// The same outline, with each curve cut into four pieces.
+  Outline withShortCurves() {
+    final places = [
+      for (int i = 0; i < length; i++)
+        for (int k = 0; k < (isLine(i) ? 1 : 4); k++) (i, k / 4),
+    ];
+    return cut([for (final (segment, _) in places) segment],
+        [for (final (_, position) in places) position]);
   }
 
   /// The same outline, but it starts at a place in a [segment].

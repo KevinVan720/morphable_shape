@@ -1,51 +1,74 @@
-import 'package:morphable_shape/src/common_includes.dart';
+import 'package:flutter/painting.dart';
+import 'package:morphable_shape/src/dynamic_path/dynamic_path.dart';
+import 'package:morphable_shape/src/morphable_shape_border.dart';
+import 'package:morphable_shape/src/parse_json.dart';
+import 'package:morphable_shape/src/utils/saved_shape.dart';
 
-///A Shape made from a path with straight or cubic Bezier lines
-///possible for future implementation of freeform lines or import shapes from SVG
-class PathShapeBorder extends OutlinedShapeBorder {
-  final DynamicPath path;
+/// Any shape that lines and curves can describe.
+class PathShapeBorder extends MorphableShapeBorder {
+  /// Creates a shape with the outline of a [path], which is stretched to the size
+  /// of the box.
+  PathShapeBorder({
+    BorderSide side = BorderSide.none,
+    required DynamicPath path,
+    @Deprecated('Use side. This will be removed in 4.0.0.') BorderSide? border,
+  })  : _path = path.copy(),
+        super(side: border ?? side);
 
-  const PathShapeBorder(
-      {super.border = DynamicBorderSide.none, required this.path});
+  /// Reads what [toJson] has saved.
+  ///
+  /// The [size] of the box is only needed for a file of version 2 with a border
+  /// that begins or ends after a number of pixels.
+  factory PathShapeBorder.fromJson(Map<String, dynamic> map, {Size? size}) {
+    final saved = SavedShape(map, size);
+    final shape = PathShapeBorder(
+        path: parseDynamicPath(saved.read('path')) ??
+            DynamicPath(size: Size.zero, nodes: []));
+    return shape.copyWith(side: saved.borderOf(shape));
+  }
 
-  PathShapeBorder.fromJson(Map<String, dynamic> map)
-      : path = parseDynamicPath(map["path"]) ??
-            DynamicPath(size: Size.zero, nodes: []),
-        super(
-            border: parseDynamicBorderSide(map["border"]) ??
-                DynamicBorderSide.none);
+  final DynamicPath _path;
+
+  /// A copy of the outline. Changing it doesn't change this shape, use
+  /// [copyWith] for that.
+  DynamicPath get path => _path.copy();
 
   @override
-  Map<String, dynamic> toJson() {
-    Map<String, dynamic> rst = {"type": "Path"};
-    rst.addAll(super.toJson());
-    rst["path"] = path.toJson();
-    return rst;
+  Map<String, dynamic> toJson() =>
+      {'type': 'Path', 'border': sideToJson(side), 'path': _path.toJson()};
+
+  @override
+  PathShapeBorder copyWith({BorderSide? side, DynamicPath? path}) =>
+      PathShapeBorder(side: side ?? this.side, path: path ?? _path);
+
+  @override
+  bool isSameMorphGeometry(MorphableShapeBorder shape) =>
+      shape is PathShapeBorder && _hasSamePath(shape);
+
+  @override
+  DynamicPath generateOuterDynamicPath(Rect rect,
+          {TextDirection? textDirection}) =>
+      path..resize(rect.size);
+
+  bool _hasSamePath(PathShapeBorder other) {
+    final a = _path.nodes, b = other._path.nodes;
+    if (a.length != b.length || _path.size != other._path.size) return false;
+    for (int i = 0; i < a.length; i++) {
+      if (a[i].position != b[i].position ||
+          a[i].prev != b[i].prev ||
+          a[i].next != b[i].next) {
+        return false;
+      }
+    }
+    return true;
   }
 
   @override
-  PathShapeBorder copyWith({
-    DynamicPath? path,
-    DynamicBorderSide? border,
-  }) {
-    return PathShapeBorder(
-        path: path ?? this.path, border: border ?? this.border);
-  }
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is PathShapeBorder && other.side == side && _hasSamePath(other);
 
   @override
-  bool isSameMorphGeometry(MorphableShapeBorder shape) {
-    return shape is PathShapeBorder && path == shape.path;
-  }
-
-  @override
-  DynamicPath generateOuterDynamicPath(Rect rect) {
-    ///Work on a copy: measuring or painting the shape must not modify (resize
-    ///or merge the nodes of) the path this shape was created with.
-    DynamicPath copy = DynamicPath(size: path.size, nodes: [])
-      ..nodes = [
-        for (final DynamicNode node in path.nodes)
-          DynamicNode(position: node.position, prev: node.prev, next: node.next)
-      ];
-    return copy..resize(rect.size);
-  }
+  int get hashCode => Object.hash(side, _path.size,
+      Object.hashAll([for (final node in _path.nodes) node.position]));
 }

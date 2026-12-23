@@ -10,6 +10,7 @@ import 'package:morphable_shape/src/morph/outline.dart';
 import 'package:morphable_shape/src/morph/shape_outline.dart';
 
 import 'outline_utils.dart';
+import 'preset_shapes.dart';
 import 'test_utils.dart';
 
 /// Shapes that are not from this package.
@@ -69,8 +70,8 @@ class _ChangingShape extends UnknownShape {
 void main() {
   const size = Size(200, 120);
   const star = StarShapeBorder(corners: 5);
-  const circle = CircleShapeBorder(border: solidBorder);
-  const box = RectangleShapeBorder(border: gradientBorder);
+  const circle = CircleShapeBorder(side: solidBorder);
+  const box = RectangleShapeBorder(side: gradientBorder);
   const bubble = BubbleShapeBorder();
 
   /// How far two shapes are from each other, in pixels.
@@ -200,6 +201,110 @@ void main() {
       paintShape(shape, Offset.zero & size);
     });
 
+    test('can have another border', () {
+      const own = BorderSide(width: 9, color: green, strokeAlign: 1);
+      final halfway = MorphShapeBorder.lerp(star, circle, 0.4);
+      final shape = (halfway as MorphShapeBorder).copyWith(side: own);
+      expect(shape.side, own);
+      expect(shape, isNot(halfway));
+      expect(shape, halfway.copyWith(side: own));
+      expect(shape.hashCode, halfway.copyWith(side: own).hashCode);
+      expect(halfway.copyWith(), same(halfway));
+      expect(shape.dimensions, EdgeInsets.zero);
+      expect(difference(shape, halfway), 0);
+      expect(shapeOutlineOf(shape, size).side,
+          DynamicBorderSide.fromBorderSide(own));
+
+      // It stays when the morph goes on, and becomes the one of the end.
+      final on = MorphShapeBorder.lerp(shape, circle, 0.25) as MorphShapeBorder;
+      expect(on.t, closeTo(0.55, 1e-9));
+      expect(on.side, DynamicBorderSide.lerp(own, solidBorder, 0.25));
+      final back = MorphShapeBorder.lerp(star, shape, 0.25) as MorphShapeBorder;
+      expect(back.t, closeTo(0.1, 1e-9));
+      expect(back.side, DynamicBorderSide.lerp(BorderSide.none, own, 0.25));
+      expect(MorphShapeBorder.lerp(shape, circle, 1), circle);
+      // The same with a morph that doesn't have one.
+      final both = MorphShapeBorder.lerp(
+          shape, MorphShapeBorder.lerp(star, circle, 0.8), 0.5);
+      expect((both as MorphShapeBorder).t, closeTo(0.6, 1e-9));
+      expect(
+          both.side,
+          DynamicBorderSide.lerp(own,
+              DynamicBorderSide.lerp(BorderSide.none, solidBorder, 0.8), 0.5));
+
+      // It is also there if it is interrupted by another shape.
+      final next = MorphShapeBorder.lerp(shape, box, 0.5) as MorphShapeBorder;
+      expect(next.side, DynamicBorderSide.lerp(own, gradientBorder, 0.5));
+      expect(shapeOutlineOf(next, size).side, next.side);
+      expect(FrozenShape.of(shape), isNot(FrozenShape.of(halfway)));
+      expect((FrozenShape.of(shape) as FrozenShape).side, own);
+    });
+
+    test('replaces four borders and those that nobody else can draw', () {
+      const own = BorderSide(width: 9, color: green);
+      final shapes = {...sampleShapes(), ...flutterShapes()};
+      for (final name in [
+        'RoundedRectangle.borders', 'Border.different', //
+        'two borders', 'unknown',
+      ]) {
+        final halfway =
+            MorphShapeBorder.lerp(shapes[name]!, star, 0.4) as MorphShapeBorder;
+        final before = shapeOutlineOf(halfway, size);
+        expect(before.innerEdge != null || before.ownBorders.isNotEmpty, isTrue,
+            reason: name);
+        final after = shapeOutlineOf(halfway.copyWith(side: own), size);
+        expect(after.innerEdge, isNull);
+        expect(after.outerEdge, isNull);
+        expect(after.fills, isNull);
+        expect(after.ownBorders, isEmpty);
+        expect(after.side, DynamicBorderSide.fromBorderSide(own));
+      }
+    });
+
+    test('has a side between the two borders', () {
+      BorderSide sideOf(ShapeBorder shape) =>
+          MorphShapeBorder(begin: shape, end: box, t: 0).side;
+      const side = BorderSide(width: 4, color: red);
+      final expected = DynamicBorderSide.fromBorderSide(side);
+      expect(sideOf(const CircleShapeBorder(side: side)), expected);
+      expect(sideOf(const StadiumBorder(side: side)), expected);
+      expect(sideOf(Border.fromBorderSide(side)), expected);
+      // There is no single side that looks like these.
+      expect(sideOf(const Border(top: side)).style, BorderStyle.none);
+      expect(sideOf(const LinearBorder(side: side)).style, BorderStyle.solid);
+    });
+
+    test('has the size of the border on the way as its dimensions', () {
+      const thin = CircleShapeBorder(side: BorderSide(width: 2));
+      const thick = StarShapeBorder(side: BorderSide(width: 10));
+      final shape = MorphShapeBorder.lerp(thin, thick, 0.25);
+      expect(shape.dimensions, const EdgeInsets.all(4));
+      expect(MorphShapeBorder.lerp(thick, box, 0.5).dimensions,
+          const EdgeInsets.all(6.5));
+      // In a curve that overshoots.
+      expect(
+          MorphShapeBorder.lerp(thick, const CircleShapeBorder(), 1.2)
+              .dimensions,
+          EdgeInsets.zero);
+    });
+
+    test('has an inner path without the border', () {
+      const rect = Rect.fromLTWH(0, 0, 200, 120);
+      const plain = RectangleShapeBorder(side: BorderSide(width: 10));
+      const sides = RoundedRectangleShapeBorder(
+          borderSides: RectangleBorderSides.all(BorderSide(width: 20)));
+      for (final (a, b, width) in const [
+        (plain, RectangleShapeBorder(side: BorderSide(width: 20)), 15.0),
+        (plain, sides, 15.0),
+        (sides, RectangleShapeBorder(), 10.0),
+      ]) {
+        final morph = MorphShapeBorder.lerp(a, b, 0.5);
+        expect(morph.getInnerPath(rect).getBounds(),
+            rectCloseTo(rect.deflate(width), epsilon: 0.1),
+            reason: '$morph');
+      }
+    });
+
     test('can overshoot', () {
       for (final (a, b) in [(star, circle), (box, bubble)]) {
         final outline = outlineOf(b, size);
@@ -324,24 +429,17 @@ void main() {
         expect(simple.outer.length, lessThan(outline.outer.length));
         expect(distanceBetween(simple.outer, outline.outer), lessThan(0.1));
         expect(simple.side, outline.side);
-        expect(simple.strokeAlign, outline.strokeAlign);
-        final inner = simple.inner;
-        expect(inner == null, outline.inner == null);
+        final inner = simple.innerEdge;
+        expect(inner == null, outline.innerEdge == null);
         if (inner != null) {
           expect(inner.length, simple.outer.length);
           expect(simple.fills, hasLength(inner.length));
           expect(simple.fills!.toSet(), outline.fills!.toSet());
-          expect(distanceBetween(inner, outline.inner!), lessThan(0.1));
+          expect(distanceBetween(inner, outline.innerEdge!), lessThan(0.1));
         }
-        final start = simple.start, old = outline.start;
-        expect(start == null, old == null);
-        if (start != null) {
-          expect(
-              (simple.outer.pointAt(start.$1, start.$2) -
-                      outline.outer.pointAt(old!.$1, old.$2))
-                  .distance,
-              lessThan(0.5));
-        }
+        Offset startOf(ShapeOutline shape) =>
+            shape.outer.pointAt(shape.start.$1, shape.start.$2);
+        expect((startOf(simple) - startOf(outline)).distance, lessThan(0.5));
       }
     });
   });
@@ -366,7 +464,7 @@ void main() {
     }
 
     test('does not make a morph jump', () {
-      final presets = allPresets().values.toList();
+      final presets = presetShapes(const Size(100, 100)).values.toList();
       for (int i = 0; i < presets.length; i++) {
         final morph = MorphShapeBorder.lerp(
             presets[i], presets[(i * 7 + 11) % presets.length], 0.5);
@@ -413,8 +511,7 @@ void main() {
         RoundedRectangleBorder(borderRadius: BorderRadius.all(radius)),
         ContinuousRectangleBorder(borderRadius: BorderRadius.all(radius)),
         RectangleShapeBorder(
-            borderRadius:
-                DynamicBorderRadius.all(DynamicRadius.circular(Length(40)))),
+            borderRadius: BorderRadius.all(Radius.circular(40))),
       ]) {
         for (final end in const [
           star,
@@ -491,7 +588,7 @@ void main() {
     tearDown(MorphOutlines.clearCache);
 
     void draw(int i, double t) => MorphShapeBorder(
-          begin: PolygonShapeBorder(sides: 3, cornerRadius: Length(i / 10)),
+          begin: PolygonShapeBorder(sides: 3, cornerRadius: i / 10),
           end: const PolygonShapeBorder(sides: 4),
           t: t,
         ).getOuterPath(Offset.zero & size);
@@ -527,6 +624,30 @@ void main() {
       expect(MorphOutlines.cacheLength, 2);
     });
 
+    test('is used in the size that is the nearest', () {
+      final samples = sampleShapes();
+      // Always a new one, because each of them keeps its outline as well.
+      Outline halfwayIn(Size size) => outlineOf(
+          MorphShapeBorder(
+              begin: samples['Trapezoid.left']!,
+              end: samples['Triangle.custom']!,
+              t: 0.5),
+          size);
+      const small = Size(100, 80),
+          middle = Size(120, 80),
+          large = Size(170, 80);
+      Outline after(List<Size> sizes) {
+        MorphOutlines.clearCache();
+        sizes.forEach(halfwayIn);
+        return halfwayIn(middle);
+      }
+
+      final near = after([small]), far = after([large]);
+      expect(distanceBetween(near, far), greaterThan(1));
+      expect(distanceBetween(after([small, large]), near), lessThan(0.01));
+      expect(distanceBetween(after([large, small]), near), lessThan(0.01));
+    });
+
     test('is each outline, as long as its shape is there', () {
       const star = StarShapeBorder();
       final morph = MorphShapeBorder(begin: star, end: box, t: 0.5);
@@ -542,19 +663,6 @@ void main() {
         }
         expect(shapeOutlineOf(shape, size), isNot(same(outline)));
       }
-    });
-
-    test('is not the outline of a path that can be edited', () {
-      final path = DynamicPath(size: size, nodes: [
-        for (final node in outlineOf(box, size).toDynamicPath(size).nodes) node,
-      ]);
-      final shape = PathShapeBorder(path: path);
-      Rect bounds() => shape.getOuterPath(Offset.zero & size).getBounds();
-      final before = bounds();
-      for (int i = 0; i < path.nodes.length; i++) {
-        path.moveNodeBy(i, const Offset(0, 20));
-      }
-      expect(bounds().top, greaterThan(before.top + 10));
     });
 
     test('is not more and more', () {
@@ -724,15 +832,22 @@ void main() {
           difference(MorphShapeBorder.lerp(a, b, 1 - 1e-6), b), lessThan(0.3));
     });
 
-    test('that need a text direction have nodes without one', () {
+    test('that need a text direction get the one of the morph', () {
       const begin = RoundedRectangleBorder(
           borderRadius:
               BorderRadiusDirectional.only(topStart: Radius.circular(40)));
-      final morph = MorphShapeBorder.lerp(begin, star, 0.5) as MorphShapeBorder;
-      expect(
-          morph.generateOuterDynamicPath(Offset.zero & size).nodes, isNotEmpty);
-      expect(
-          morph.generateInnerDynamicPath(Offset.zero & size).nodes, isNotEmpty);
+      final morph = MorphShapeBorder.lerp(begin, box, 0.5) as MorphShapeBorder;
+      for (final (direction, corner, other) in const [
+        (TextDirection.ltr, Offset(3, 3), Offset(197, 3)),
+        (TextDirection.rtl, Offset(197, 3), Offset(3, 3)),
+      ]) {
+        final path = morph
+            .generateOuterDynamicPath(Offset.zero & size,
+                textDirection: direction)
+            .getPath(size);
+        expect(path.contains(corner), isFalse);
+        expect(path.contains(other), isTrue);
+      }
     });
 
     test('are sharp without a radius', () {
@@ -752,8 +867,7 @@ void main() {
       const begin = BeveledRectangleBorder(
           borderRadius: BorderRadius.only(topLeft: Radius.circular(60)));
       const end = RectangleShapeBorder(
-          borderRadius: DynamicBorderRadius.only(
-              bottomRight: DynamicRadius.circular(Length(60))));
+          borderRadius: BorderRadius.only(bottomRight: Radius.circular(60)));
       final outline = outlineOf(
           MorphShapeBorder.lerp(begin, end, 0.5), const Size(200, 200));
       expect(outline.length, 12);

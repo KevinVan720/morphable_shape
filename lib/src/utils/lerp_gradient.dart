@@ -7,14 +7,30 @@ import 'package:flutter/painting.dart';
 Gradient? lerpGradient(Gradient? begin, Gradient? end, Color beginColor,
     Color endColor, double t) {
   if (begin == null && end == null) return null;
-  return Gradient.lerp(
-      begin ?? _solid(end!, beginColor), end ?? _solid(begin!, endColor), t);
+  final from = begin ?? _solid(end!, beginColor.withAlpha(0xFF));
+  final to = end ?? _solid(begin!, endColor.withAlpha(0xFF));
+  if (from == null || to == null || from.runtimeType == to.runtimeType) {
+    return Gradient.lerp(from, to, t);
+  }
+  // Flutter fades the first one out before the second one fades in. With a single
+  // color between them, there is never nothing.
+  final color = Color.lerp(_averageOf(from), _averageOf(to), 0.5)!;
+  return t < 0.5
+      ? Gradient.lerp(from, _solid(from, color), t * 2)
+      : Gradient.lerp(_solid(to, color), to, t * 2 - 1);
+}
+
+Color _averageOf(Gradient gradient) {
+  Color average = const Color(0x00000000);
+  for (final (i, color) in gradient.colors.indexed) {
+    average = Color.lerp(average, color, 1 / (i + 1))!;
+  }
+  return average;
 }
 
 /// A gradient of the same type as [like] that looks like a single color.
 Gradient? _solid(Gradient like, Color color) {
-  final opaque = color.withAlpha(0xFF);
-  final colors = [opaque, opaque];
+  final colors = [color, color];
   return switch (like) {
     LinearGradient() => LinearGradient(
         begin: like.begin,

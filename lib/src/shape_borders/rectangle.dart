@@ -1,259 +1,146 @@
-import 'package:morphable_shape/src/common_includes.dart';
+import 'dart:math';
 
-///Rectangle shape with various corner style and radius for each corner
-class RectangleShapeBorder extends OutlinedShapeBorder {
+import 'package:flutter/painting.dart';
+import 'package:morphable_shape/src/dynamic_path/dynamic_path.dart';
+import 'package:morphable_shape/src/morphable_shape_border.dart';
+import 'package:morphable_shape/src/shape_borders/rounded_rectangle.dart';
+import 'package:morphable_shape/src/ui_data_classes/corner_style.dart';
+import 'package:morphable_shape/src/ui_data_classes/dynamic_rectangle_styles.dart';
+import 'package:morphable_shape/src/utils/geometry.dart';
+import 'package:morphable_shape/src/utils/saved_shape.dart';
+import 'package:morphable_shape/src/utils/scaled_side.dart';
+
+/// A box with corners that can be round, straight, or cut out.
+class RectangleShapeBorder extends MorphableShapeBorder {
+  /// Creates a box. Its corners are sharp unless they have a [borderRadius].
+  const RectangleShapeBorder({
+    BorderSide side = BorderSide.none,
+    this.borderRadius = BorderRadius.zero,
+    this.cornerStyles = const RectangleCornerStyles.all(CornerStyle.rounded),
+    @Deprecated('Use side. This will be removed in 4.0.0.') BorderSide? border,
+  }) : super(side: border ?? side);
+
+  /// Reads what [toJson] has saved.
+  ///
+  /// The [size] of the box is only needed for a file of version 2 with a
+  /// percentage.
+  factory RectangleShapeBorder.fromJson(Map<String, dynamic> map,
+      {Size? size}) {
+    final saved = SavedShape(map, size);
+    final shape = const RectangleShapeBorder().copyWith(
+      borderRadius: saved.corners(),
+      cornerStyles: saved.cornerStyles(),
+    );
+    return shape.copyWith(side: saved.borderOf(shape));
+  }
+
+  /// How large each corner is.
+  ///
+  /// If they don't fit into the box, all of them are scaled down by the same
+  /// amount. So a very large radius makes the ends of the box round.
+  final BorderRadiusGeometry borderRadius;
+
+  /// What each corner looks like, if it has a radius.
+  ///
+  /// These don't follow the text direction, also if the [borderRadius] does.
   final RectangleCornerStyles cornerStyles;
 
-  final DynamicBorderRadius borderRadius;
-
-  const RectangleShapeBorder({
-    this.borderRadius =
-        const DynamicBorderRadius.all(DynamicRadius.circular(Length(0))),
-    this.cornerStyles = const RectangleCornerStyles.all(CornerStyle.rounded),
-    super.border = DynamicBorderSide.none,
-  });
-
-  RectangleShapeBorder.fromJson(Map<String, dynamic> map)
-      : borderRadius = parseDynamicBorderRadius(map["borderRadius"]) ??
-            const DynamicBorderRadius.all(DynamicRadius.circular(Length(0))),
-        cornerStyles = parseRectangleCornerStyle(map["cornerStyles"]) ??
-            const RectangleCornerStyles.all(CornerStyle.rounded),
-        super(
-            border: parseDynamicBorderSide(map["border"]) ??
-                DynamicBorderSide.none);
+  @override
+  Map<String, dynamic> toJson() => {
+        'type': 'Rectangle',
+        'border': sideToJson(side),
+        'borderRadius': cornersToJson(borderRadius),
+        'cornerStyles': cornerStyles.toJson(),
+      };
 
   @override
-  Map<String, dynamic> toJson() {
-    Map<String, dynamic> rst = {"type": "Rectangle"};
-    rst.addAll(super.toJson());
-    rst["borderRadius"] = borderRadius.toJson();
-    rst["cornerStyles"] = cornerStyles.toJson();
-    return rst;
-  }
-
-  @override
-  RectangleShapeBorder copyWith(
-      {RectangleCornerStyles? cornerStyles,
-      DynamicBorderSide? border,
-      DynamicBorderRadius? borderRadius}) {
+  RectangleShapeBorder copyWith({
+    BorderSide? side,
+    BorderRadiusGeometry? borderRadius,
+    RectangleCornerStyles? cornerStyles,
+  }) {
     return RectangleShapeBorder(
-        cornerStyles: cornerStyles ?? this.cornerStyles,
-        border: border ?? this.border,
-        borderRadius: borderRadius ?? this.borderRadius);
+      side: side ?? this.side,
+      borderRadius: borderRadius ?? this.borderRadius,
+      cornerStyles: cornerStyles ?? this.cornerStyles,
+    );
   }
 
   @override
-  bool isSameMorphGeometry(MorphableShapeBorder shape) {
-    return shape is RectangleShapeBorder ||
-        shape is RoundedRectangleShapeBorder;
-  }
+  RectangleShapeBorder scale(double t) =>
+      copyWith(side: side.scaled(t), borderRadius: borderRadius * t);
 
   @override
-  DynamicPath generateOuterDynamicPath(Rect rect) {
-    Size size = rect.size;
-    List<DynamicNode> nodes = [];
+  bool isSameMorphGeometry(MorphableShapeBorder shape) =>
+      shape is RectangleShapeBorder || shape is RoundedRectangleShapeBorder;
 
-    final double left = rect.left;
-    final double top = rect.top;
-    final double bottom = rect.bottom;
-    final double right = rect.right;
-
-    BorderRadius borderRadius = this.borderRadius.toBorderRadius(size: size);
-
-    double topLeftRadius = borderRadius.topLeft.x;
-    double topRightRadius = borderRadius.topRight.x;
-
-    double bottomLeftRadius = borderRadius.bottomLeft.x;
-    double bottomRightRadius = borderRadius.bottomRight.x;
-
-    double leftTopRadius = borderRadius.topLeft.y;
-    double leftBottomRadius = borderRadius.bottomLeft.y;
-
-    double rightTopRadius = borderRadius.topRight.y;
-    double rightBottomRadius = borderRadius.bottomRight.y;
-
-    double topTotal = topLeftRadius + topRightRadius;
-    double bottomTotal = bottomLeftRadius + bottomRightRadius;
-    double leftTotal = leftTopRadius + leftBottomRadius;
-    double rightTotal = rightTopRadius + rightBottomRadius;
-
-    if (max(topTotal, bottomTotal) > size.width ||
-        max(leftTotal, rightTotal) > size.height) {
-      double resizeRatio = min(size.width / max(topTotal, bottomTotal),
-          size.height / max(leftTotal, rightTotal));
-
-      topLeftRadius *= resizeRatio;
-      topRightRadius *= resizeRatio;
-      bottomLeftRadius *= resizeRatio;
-      bottomRightRadius *= resizeRatio;
-
-      leftTopRadius *= resizeRatio;
-      rightTopRadius *= resizeRatio;
-      leftBottomRadius *= resizeRatio;
-      rightBottomRadius *= resizeRatio;
+  @override
+  DynamicPath generateOuterDynamicPath(Rect rect,
+      {TextDirection? textDirection}) {
+    final box = fitCorners(rect, borderRadius.resolve(textDirection));
+    final nodes = <DynamicNode>[];
+    for (final (corner, radius, inside, startAngle, style) in [
+      (
+        rect.topRight,
+        box.trRadius,
+        const Offset(-1, 1),
+        -pi / 2,
+        cornerStyles.topRight
+      ),
+      (
+        rect.bottomRight,
+        box.brRadius,
+        const Offset(-1, -1),
+        0.0,
+        cornerStyles.bottomRight
+      ),
+      (
+        rect.bottomLeft,
+        box.blRadius,
+        const Offset(1, -1),
+        pi / 2,
+        cornerStyles.bottomLeft
+      ),
+      (
+        rect.topLeft,
+        box.tlRadius,
+        const Offset(1, 1),
+        pi,
+        cornerStyles.topLeft
+      ),
+    ]) {
+      final Radius(:x, :y) = radius;
+      final center = corner + inside.scale(x, y);
+      final start = center + Offset(x * cos(startAngle), y * sin(startAngle));
+      final end = center + Offset(-x * sin(startAngle), y * cos(startAngle));
+      Rect ellipse(Offset center) =>
+          Rect.fromCenter(center: center, width: 2 * x, height: 2 * y);
+      switch (style) {
+        case CornerStyle.rounded:
+          nodes.addArc(ellipse(center), startAngle, pi / 2, splitTimes: 1);
+        case CornerStyle.concave:
+          nodes.addArc(ellipse(corner), startAngle - pi / 2, -pi / 2,
+              splitTimes: 1);
+        case CornerStyle.straight:
+          nodes.addCut(start, end);
+        case CornerStyle.cutout:
+          nodes
+            ..addPoint(start)
+            ..addPoint(center)
+            ..addPoint(end);
+      }
     }
-
-    switch (cornerStyles.topRight) {
-      case CornerStyle.rounded:
-        nodes.addArc(
-            Rect.fromCenter(
-                center: Offset(right - topRightRadius, top + rightTopRadius),
-                width: 2 * topRightRadius,
-                height: 2 * rightTopRadius),
-            -pi / 2,
-            pi / 2,
-            splitTimes: 1);
-        break;
-      case CornerStyle.straight:
-        Offset start = Offset(right - topRightRadius, top);
-        Offset end = Offset(right, top + rightTopRadius);
-        nodes.add(DynamicNode(position: start));
-        nodes.add(DynamicNode(position: (start + end) / 2));
-        nodes.add(DynamicNode(position: end));
-        break;
-      case CornerStyle.concave:
-        nodes.addArc(
-            Rect.fromCenter(
-                center: Offset(right, top),
-                width: 2 * topRightRadius,
-                height: 2 * rightTopRadius),
-            pi,
-            -pi / 2,
-            splitTimes: 1);
-        break;
-      case CornerStyle.cutout:
-        nodes.add(DynamicNode(position: Offset(right - topRightRadius, top)));
-        nodes.add(DynamicNode(
-            position: Offset(right - topRightRadius, top + rightTopRadius)));
-        nodes.add(DynamicNode(position: Offset(right, top + rightTopRadius)));
-    }
-
-    switch (cornerStyles.bottomRight) {
-      case CornerStyle.rounded:
-        nodes.addArc(
-            Rect.fromCenter(
-                center: Offset(
-                    right - bottomRightRadius, bottom - rightBottomRadius),
-                width: 2 * bottomRightRadius,
-                height: 2 * rightBottomRadius),
-            0,
-            pi / 2,
-            splitTimes: 1);
-        break;
-      case CornerStyle.straight:
-        Offset start = Offset(right, bottom - rightBottomRadius);
-        Offset end = Offset(right - bottomRightRadius, bottom);
-        nodes.add(DynamicNode(position: start));
-        nodes.add(DynamicNode(position: (start + end) / 2));
-        nodes.add(DynamicNode(position: end));
-        break;
-      case CornerStyle.concave:
-        nodes.addArc(
-            Rect.fromCenter(
-                center: Offset(right, bottom),
-                width: 2 * bottomRightRadius,
-                height: 2 * rightBottomRadius),
-            -pi / 2,
-            -pi / 2,
-            splitTimes: 1);
-        break;
-      case CornerStyle.cutout:
-        nodes.add(
-            DynamicNode(position: Offset(right, bottom - rightBottomRadius)));
-        nodes.add(DynamicNode(
-            position:
-                Offset(right - bottomRightRadius, bottom - rightBottomRadius)));
-        nodes.add(
-            DynamicNode(position: Offset(right - bottomRightRadius, bottom)));
-    }
-
-    switch (cornerStyles.bottomLeft) {
-      case CornerStyle.rounded:
-        nodes.addArc(
-            Rect.fromCenter(
-                center:
-                    Offset(left + bottomLeftRadius, bottom - leftBottomRadius),
-                width: 2 * bottomLeftRadius,
-                height: 2 * leftBottomRadius),
-            pi / 2,
-            pi / 2,
-            splitTimes: 1);
-        break;
-      case CornerStyle.straight:
-        Offset start = Offset(left + bottomLeftRadius, bottom);
-        Offset end = Offset(left, bottom - leftBottomRadius);
-        nodes.add(DynamicNode(position: start));
-        nodes.add(DynamicNode(position: (start + end) / 2));
-        nodes.add(DynamicNode(position: end));
-        break;
-      case CornerStyle.concave:
-        nodes.addArc(
-            Rect.fromCenter(
-                center: Offset(left, bottom),
-                width: 2 * bottomLeftRadius,
-                height: 2 * leftBottomRadius),
-            0,
-            -pi / 2,
-            splitTimes: 1);
-        break;
-      case CornerStyle.cutout:
-        nodes.add(
-            DynamicNode(position: Offset(left + bottomLeftRadius, bottom)));
-        nodes.add(DynamicNode(
-            position:
-                Offset(left + bottomLeftRadius, bottom - leftBottomRadius)));
-        nodes.add(
-            DynamicNode(position: Offset(left, bottom - leftBottomRadius)));
-    }
-
-    switch (cornerStyles.topLeft) {
-      case CornerStyle.rounded:
-        nodes.addArc(
-            Rect.fromCenter(
-                center: Offset(left + topLeftRadius, top + leftTopRadius),
-                width: 2 * topLeftRadius,
-                height: 2 * leftTopRadius),
-            pi,
-            pi / 2,
-            splitTimes: 1);
-        break;
-      case CornerStyle.straight:
-        Offset start = Offset(left, top + leftTopRadius);
-        Offset end = Offset(left + topLeftRadius, top);
-        nodes.add(DynamicNode(position: start));
-        nodes.add(DynamicNode(position: (start + end) / 2));
-        nodes.add(DynamicNode(position: end));
-        break;
-      case CornerStyle.concave:
-        nodes.addArc(
-            Rect.fromCenter(
-                center: Offset(left, top),
-                width: 2 * topLeftRadius,
-                height: 2 * leftTopRadius),
-            pi / 2,
-            -pi / 2,
-            splitTimes: 1);
-        break;
-      case CornerStyle.cutout:
-        nodes.add(DynamicNode(position: Offset(left, top + leftTopRadius)));
-        nodes.add(DynamicNode(
-            position: Offset(left + topLeftRadius, top + leftTopRadius)));
-        nodes.add(DynamicNode(position: Offset(left + topLeftRadius, top)));
-    }
-
     return DynamicPath(size: rect.size, nodes: nodes);
   }
 
   @override
-  bool operator ==(Object other) {
-    if (identical(this, other)) return true;
-    if (other.runtimeType != runtimeType) return false;
-    return other is RectangleShapeBorder &&
-        other.border == border &&
-        other.cornerStyles == cornerStyles &&
-        other.borderRadius == borderRadius;
-  }
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is RectangleShapeBorder &&
+          other.side == side &&
+          other.borderRadius == borderRadius &&
+          other.cornerStyles == cornerStyles;
 
   @override
-  int get hashCode => Object.hash(border, cornerStyles, borderRadius);
+  int get hashCode => Object.hash(side, borderRadius, cornerStyles);
 }

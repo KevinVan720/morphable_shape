@@ -1,174 +1,209 @@
+import 'dart:math' show max;
 import 'dart:ui' show lerpDouble;
 
-import 'package:morphable_shape/src/common_includes.dart';
+import 'package:flutter/foundation.dart';
+import 'package:flutter/painting.dart';
+import 'package:flutter_class_parser/flutter_class_parser.dart';
+import 'package:morphable_shape/src/utils/fractions.dart';
 import 'package:morphable_shape/src/utils/lerp_gradient.dart';
+import 'package:morphable_shape/src/utils/saved_shape.dart';
 
-///An enhanced BorderSide class.
-///Supports gradient, different strokeJoin and strokeCap
-///Also supports partial drawing by changing the begin, end, and shift
-
-class DynamicBorderSide {
+/// A [BorderSide] that can have a gradient, and go only a part of the way around.
+///
+/// All shapes of this package take it as their `side`. It also fits wherever
+/// Flutter takes a [BorderSide], but the shapes of Flutter only draw its color.
+///
+/// ```dart
+/// // Half of a ring, with round ends.
+/// const CircleShapeBorder(
+///   side: DynamicBorderSide(
+///     width: 8,
+///     gradient: SweepGradient(colors: [Colors.blue, Colors.purple]),
+///     endFraction: 0.5,
+///     strokeCap: StrokeCap.round,
+///   ),
+/// )
+/// ```
+@immutable
+class DynamicBorderSide extends BorderSide {
+  /// Creates a side. Without any arguments it is a black line inside of the
+  /// shape, one pixel wide.
   const DynamicBorderSide({
-    this.color = const Color(0xFF000000),
-    this.width = 1.0,
-    this.style = BorderStyle.solid,
+    super.color,
+    super.width,
+    super.style,
+    super.strokeAlign,
     this.gradient,
-    this.begin,
-    this.end,
-    this.shift,
+    this.beginFraction = 0,
+    this.endFraction = 1,
+    this.shiftFraction = 0,
     this.strokeJoin = StrokeJoin.miter,
     this.strokeCap = StrokeCap.butt,
-  });
+  })  : assert(beginFraction >= 0 && beginFraction <= 1, notAFraction),
+        assert(endFraction >= 0 && endFraction <= 1, notAFraction),
+        assert(shiftFraction >= 0 && shiftFraction <= 1, notAFraction);
 
-  ///begin, end and shift are only written by [toJson] when they are set, so
-  ///missing values are read back as unset (null).
-  DynamicBorderSide.fromJson(Map<String, dynamic> map)
-      : color = parseColor(map["color"]) ?? const Color(0xFF000000),
-        gradient = parseGradient(map["gradient"]),
-        width = (map["width"] as num?)?.toDouble() ?? 1.0,
-        style = parseBorderStyle(map["style"]) ?? BorderStyle.solid,
-        begin = parseDimension(map["begin"]),
-        end = parseDimension(map["end"]),
-        shift = parseDimension(map["shift"]),
-        strokeCap = parseStrokeCap(map["strokeCap"]) ?? StrokeCap.square,
-        strokeJoin = parseStrokeJoin(map["strokeJoin"]) ?? StrokeJoin.miter;
+  /// A [DynamicBorderSide] that looks like [side].
+  factory DynamicBorderSide.fromBorderSide(BorderSide side) =>
+      side is DynamicBorderSide
+          ? side
+          : DynamicBorderSide(
+              color: side.color,
+              width: side.width,
+              style: side.style,
+              strokeAlign: side.strokeAlign,
+            );
 
-  Map<String, dynamic> toJson() {
-    Map<String, dynamic> rst = {};
-    rst["color"] = color.toJson();
-    rst.updateNotNull("gradient", gradient?.toJson());
-    rst["width"] = width;
-    rst["style"] = style.toJson();
-    rst.updateNotNull("begin", begin?.toJson());
-    rst.updateNotNull("end", end?.toJson());
-    rst.updateNotNull("shift", shift?.toJson());
-    rst.updateNotNull("strokeCap", strokeCap.toJson());
-    rst.updateNotNull("strokeJoin", strokeJoin.toJson());
-    return rst;
-  }
+  /// Reads what [toJson] has saved.
+  ///
+  /// A file of version 2 has no `strokeAlign`. Its border is drawn the way it was
+  /// then, with one half outside of the shape.
+  factory DynamicBorderSide.fromJson(Map<String, dynamic> map) =>
+      DynamicBorderSide.fromBorderSide(SavedShape({'side': map})
+          .side('side', strokeAlign: BorderSide.strokeAlignCenter)!);
 
-  /// The color of this side of the border.
-  final Color color;
+  /// The side as a map that can be encoded as JSON.
+  Map<String, dynamic> toJson() => {
+        ...plainSideToJson(this),
+        if (gradient case final gradient?) 'gradient': gradient.toJson(),
+        if (beginFraction != 0) 'begin': fractionToJson(beginFraction),
+        if (endFraction != 1) 'end': fractionToJson(endFraction),
+        if (shiftFraction != 0) 'shift': fractionToJson(shiftFraction),
+        'strokeCap': strokeCap.name,
+        'strokeJoin': strokeJoin.name,
+      };
 
+  /// Replaces the [color]. Only the opacity of the color is still used.
   final Gradient? gradient;
 
-  /// The width of this side of the border, in logical pixels.
-  ///
-  /// Setting width to 0.0 will result in a hairline border. This means that
-  /// the border will have the width of one physical pixel. Also, hairline
-  /// rendering takes shortcuts when the path overlaps a pixel more than once.
-  /// This means that it will render faster than otherwise, but it might
-  /// double-hit pixels, giving it a slightly darker/lighter result.
-  ///
-  /// To omit the border entirely, set the [style] to [BorderStyle.none].
-  final double width;
+  /// Where the border begins on its way around the shape, from 0 to 1.
+  final double beginFraction;
 
-  /// The style of this side of the border.
+  /// Where the border ends on its way around the shape, from 0 to 1.
+  final double endFraction;
+
+  /// How far the border is moved along the shape, from 0 to 1.
   ///
-  /// To omit a side, set [style] to [BorderStyle.none]. This skips
-  /// painting the border, but the border still has a [width].
-  final BorderStyle style;
+  /// This only makes a difference if not all of it is drawn. Animate it to let a
+  /// piece of a border run around the shape.
+  final double shiftFraction;
 
-  final Dimension? begin;
-  final Dimension? end;
-  final Dimension? shift;
-
+  /// What the corners of the border look like.
   final StrokeJoin strokeJoin;
+
+  /// What both ends of the border look like, if not all of it is drawn.
   final StrokeCap strokeCap;
 
-  /// A hairline black border that is not rendered.
+  /// A side that isn't drawn.
   static const DynamicBorderSide none =
-      DynamicBorderSide(width: 0.0, style: BorderStyle.none);
+      DynamicBorderSide(width: 0, style: BorderStyle.none);
 
+  /// Whether the border goes all the way around the shape.
+  bool get isWhole =>
+      beginFraction == 0 && endFraction == 1 ||
+      beginFraction == 1 && endFraction == 0;
+
+  @override
   DynamicBorderSide copyWith({
     Color? color,
-    Gradient? gradient,
     double? width,
     BorderStyle? style,
-    Dimension? begin,
-    Dimension? end,
-    Dimension? shift,
+    double? strokeAlign,
+    Gradient? gradient,
+    double? beginFraction,
+    double? endFraction,
+    double? shiftFraction,
     StrokeJoin? strokeJoin,
     StrokeCap? strokeCap,
   }) {
     return DynamicBorderSide(
       color: color ?? this.color,
-      gradient: gradient ?? this.gradient,
       width: width ?? this.width,
       style: style ?? this.style,
-      begin: begin ?? this.begin,
-      end: end ?? this.end,
-      shift: shift ?? this.shift,
-      strokeCap: strokeCap ?? this.strokeCap,
+      strokeAlign: strokeAlign ?? this.strokeAlign,
+      gradient: gradient ?? this.gradient,
+      beginFraction: beginFraction ?? this.beginFraction,
+      endFraction: endFraction ?? this.endFraction,
+      shiftFraction: shiftFraction ?? this.shiftFraction,
       strokeJoin: strokeJoin ?? this.strokeJoin,
+      strokeCap: strokeCap ?? this.strokeCap,
     );
   }
 
-  DynamicBorderSide scale(double t) {
-    return DynamicBorderSide(
-      color: color,
-      gradient: gradient?.scale(t),
-      width: max(0.0, width * t),
-      style: t <= 0.0 ? BorderStyle.none : style,
-      begin: begin,
-      end: end,
-      shift: shift,
-      strokeJoin: strokeJoin,
-      strokeCap: strokeCap,
-    );
-  }
+  /// The same side, [t] times as wide.
+  @override
+  DynamicBorderSide scale(double t) => copyWith(
+      width: max(0, width * t), style: t <= 0 ? BorderStyle.none : style);
 
-  static DynamicBorderSide lerp(
-      DynamicBorderSide a, DynamicBorderSide b, double t) {
-    if (t == 0.0) return a;
-    if (t == 1.0) return b;
-    final double width = lerpDouble(a.width, b.width, t) ?? 0.0;
-    // Curves that overshoot.
-    if (width < 0.0) return DynamicBorderSide.none;
-    // A side that is not drawn fades in or out with the look of the other one.
-    final isDrawnA = a.style != BorderStyle.none;
-    final isDrawnB = b.style != BorderStyle.none;
-    final Color colorA =
-        isDrawnA || !isDrawnB ? a.color : b.color.withAlpha(0x00);
-    final Color colorB =
-        isDrawnB || !isDrawnA ? b.color : a.color.withAlpha(0x00);
+  /// The side on the way from [a] to [b].
+  ///
+  /// If only one of them is drawn, it fades in or out where it is.
+  static DynamicBorderSide lerp(BorderSide a, BorderSide b, double t) {
+    DynamicBorderSide begin = DynamicBorderSide.fromBorderSide(a);
+    DynamicBorderSide end = DynamicBorderSide.fromBorderSide(b);
+    if (t == 0) return begin;
+    if (t == 1) return end;
+    if (begin.style != end.style) {
+      DynamicBorderSide hide(DynamicBorderSide side, double width) =>
+          side.copyWith(
+              color: side.color.withAlpha(0),
+              width: width,
+              style: BorderStyle.solid);
+      if (begin.style == BorderStyle.none) {
+        begin = hide(end, begin.width);
+      } else {
+        end = hide(begin, end.width);
+      }
+    }
+    final width = lerpDouble(begin.width, end.width, t)!;
+    // Curves can overshoot.
+    if (width < 0) return none;
+    double lerp(double a, double b) => lerpDouble(a, b, t)!.clamp(0, 1);
     return DynamicBorderSide(
-      color: Color.lerp(colorA, colorB, t)!,
-      gradient: isDrawnA == isDrawnB
-          ? lerpGradient(a.gradient, b.gradient, a.color, b.color, t)
-          : isDrawnA
-              ? a.gradient
-              : b.gradient,
+      color: Color.lerp(begin.color, end.color, t)!,
       width: width,
-      style: isDrawnA || isDrawnB ? BorderStyle.solid : BorderStyle.none,
-      begin: Dimension.lerp(a.begin, b.begin, t),
-      end: a.end == null && b.end == null
-          ? null
-          : Dimension.lerp(
-              a.end ?? 100.toPercentLength, b.end ?? 100.toPercentLength, t),
-      shift: Dimension.lerp(a.shift, b.shift, t),
-      strokeCap: t < 0.5 ? a.strokeCap : b.strokeCap,
-      strokeJoin: t < 0.5 ? a.strokeJoin : b.strokeJoin,
+      style: begin.style,
+      strokeAlign:
+          lerpDouble(begin.strokeAlign, end.strokeAlign, clampDouble(t, 0, 1))!,
+      gradient:
+          lerpGradient(begin.gradient, end.gradient, begin.color, end.color, t),
+      beginFraction: lerp(begin.beginFraction, end.beginFraction),
+      endFraction: lerp(begin.endFraction, end.endFraction),
+      shiftFraction: lerp(begin.shiftFraction, end.shiftFraction),
+      strokeJoin: t < 0.5 ? begin.strokeJoin : end.strokeJoin,
+      strokeCap: t < 0.5 ? begin.strokeCap : end.strokeCap,
     );
   }
 
   @override
-  bool operator ==(Object other) {
-    if (identical(this, other)) return true;
-    if (other.runtimeType != runtimeType) return false;
-    return other is DynamicBorderSide &&
-        other.color == color &&
-        other.gradient == gradient &&
-        other.width == width &&
-        other.style == style &&
-        other.begin == begin &&
-        other.end == end &&
-        other.shift == shift &&
-        other.strokeCap == strokeCap &&
-        other.strokeJoin == strokeJoin;
-  }
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      super == other &&
+          other is DynamicBorderSide &&
+          other.gradient == gradient &&
+          other.beginFraction == beginFraction &&
+          other.endFraction == endFraction &&
+          other.shiftFraction == shiftFraction &&
+          other.strokeJoin == strokeJoin &&
+          other.strokeCap == strokeCap;
 
   @override
-  int get hashCode => Object.hash(
-      color, gradient, width, style, begin, end, shift, strokeJoin, strokeCap);
+  int get hashCode => Object.hash(super.hashCode, gradient, beginFraction,
+      endFraction, shiftFraction, strokeJoin, strokeCap);
+
+  @override
+  String toStringShort() => 'DynamicBorderSide';
+
+  @override
+  void debugFillProperties(DiagnosticPropertiesBuilder properties) {
+    super.debugFillProperties(properties);
+    properties
+      ..add(DiagnosticsProperty('gradient', gradient, defaultValue: null))
+      ..add(DoubleProperty('beginFraction', beginFraction, defaultValue: 0.0))
+      ..add(DoubleProperty('endFraction', endFraction, defaultValue: 1.0))
+      ..add(DoubleProperty('shiftFraction', shiftFraction, defaultValue: 0.0))
+      ..add(EnumProperty('strokeJoin', strokeJoin,
+          defaultValue: StrokeJoin.miter))
+      ..add(EnumProperty('strokeCap', strokeCap, defaultValue: StrokeCap.butt));
+  }
 }

@@ -1,7 +1,23 @@
 name: morphable_shape
-description: A Flutter package for creating various shapes that are responsive and can morph betweem each other.
-version: 2.0.1
+description: Shapes for Flutter that morph into each other, such as stars, polygons, bubbles and arrows. They work in Flutter's own widgets, with any border.
+version: 3.0.0
 repository: https://github.com/KevinVan720/morphable_shape
+issue_tracker: https://github.com/KevinVan720/morphable_shape/issues
+topics:
+  - shape
+  - border
+  - morphing
+  - animation
+  - ui
+screenshots:
+  - description: Shapes that turn into each other, with and without a border.
+    path: screenshots/morph.webp
+  - description: All shapes that the package has.
+    path: screenshots/shapes.webp
+  - description: Borders with gradients, borders that go only a part of the way around, and borders inside and outside of a shape.
+    path: screenshots/borders.webp
+  - description: Shadows on the outside and on the inside, also with gradients.
+    path: screenshots/shadows.webp
 
 environment:
   sdk: ">=3.6.0 <4.0.0"
@@ -12,7 +28,6 @@ dependencies:
     sdk: flutter
 
   flutter_class_parser: ^0.2.7
-  dimension: ^0.2.1
   animated_box_decoration: ^0.0.9
 
 dev_dependencies:
@@ -20,5 +35,4 @@ dev_dependencies:
     sdk: flutter
   flutter_lints: ">=5.0.0 <7.0.0"
 
-# The following section is specific to Flutter.
 flutter:

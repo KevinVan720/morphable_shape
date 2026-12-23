@@ -1,126 +1,71 @@
-import 'package:morphable_shape/src/common_includes.dart';
+import 'package:flutter/painting.dart';
+import 'package:flutter_class_parser/flutter_class_parser.dart';
+import 'package:morphable_shape/src/dynamic_path/dynamic_path.dart';
+import 'package:morphable_shape/src/morphable_shape_border.dart';
+import 'package:morphable_shape/src/shape_borders/arc.dart';
+import 'package:morphable_shape/src/shape_borders/arrow.dart';
+import 'package:morphable_shape/src/shape_borders/bubble.dart';
+import 'package:morphable_shape/src/shape_borders/circle.dart';
+import 'package:morphable_shape/src/shape_borders/path.dart';
+import 'package:morphable_shape/src/shape_borders/polygon.dart';
+import 'package:morphable_shape/src/shape_borders/rectangle.dart';
+import 'package:morphable_shape/src/shape_borders/rounded_rectangle.dart';
+import 'package:morphable_shape/src/shape_borders/star.dart';
+import 'package:morphable_shape/src/shape_borders/trapezoid.dart';
+import 'package:morphable_shape/src/shape_borders/triangle.dart';
+import 'package:morphable_shape/src/ui_data_classes/shape_shadow.dart';
+import 'package:morphable_shape/src/utils/saved_shape.dart';
 
-CornerStyle? parseCornerStyle(String? string) {
-  if (string == null) return null;
-  switch (string) {
-    case "rounded":
-      return CornerStyle.rounded;
-    case "concave":
-      return CornerStyle.concave;
-    case "straight":
-      return CornerStyle.straight;
-    case "cutout":
-      return CornerStyle.cutout;
-  }
-  return null;
-}
+/// Reads a shape that was saved with [MorphableShapeBorder.toJson], also with
+/// version 2 of this package.
+///
+/// Version 2 could save sizes in percent. To turn them into pixels, the [size] of
+/// the box of the shape is needed. All other files can be read without it.
+///
+/// The result is null if the type of the shape is not known. Anything else that
+/// is missing gets its default value.
+MorphableShapeBorder? parseMorphableShapeBorder(Map<String, dynamic>? map,
+        {Size? size}) =>
+    switch (map) {
+      {'type': 'Arc'} => ArcShapeBorder.fromJson(map, size: size),
+      {'type': 'Arrow'} => ArrowShapeBorder.fromJson(map, size: size),
+      {'type': 'Bubble'} => BubbleShapeBorder.fromJson(map, size: size),
+      {'type': 'Circle'} => CircleShapeBorder.fromJson(map, size: size),
+      {'type': 'Path'} => PathShapeBorder.fromJson(map, size: size),
+      {'type': 'Polygon'} => PolygonShapeBorder.fromJson(map, size: size),
+      {'type': 'Rectangle'} => RectangleShapeBorder.fromJson(map, size: size),
+      {'type': 'RoundedRectangle'} =>
+        RoundedRectangleShapeBorder.fromJson(map, size: size),
+      {'type': 'Star'} => StarShapeBorder.fromJson(map, size: size),
+      {'type': 'Trapezoid'} => TrapezoidShapeBorder.fromJson(map, size: size),
+      {'type': 'Triangle'} => TriangleShapeBorder.fromJson(map, size: size),
+      _ => null,
+    };
 
-ShapeSide? parseShapeSide(String? string) {
-  if (string == null) return null;
-  switch (string) {
-    case "top":
-      return ShapeSide.top;
-    case "bottom":
-      return ShapeSide.bottom;
-    case "left":
-      return ShapeSide.left;
-    case "right":
-      return ShapeSide.right;
-  }
-  return null;
-}
-
-DynamicBorderSide? parseDynamicBorderSide(Map<String, dynamic>? map) {
-  if (map == null) return null;
-  return DynamicBorderSide.fromJson(map);
-}
-
-RectangleBorderSides? parseRectangleBorderSide(Map<String, dynamic>? map) {
-  if (map == null) return null;
-  return RectangleBorderSides.fromJson(map);
-}
-
-RectangleCornerStyles? parseRectangleCornerStyle(Map<String, dynamic>? map) {
-  if (map == null) return null;
-  return RectangleCornerStyles.fromJson(map);
-}
-
-DynamicRadius? parseDynamicRadius(Map<String, dynamic>? map) {
-  if (map == null) return null;
-  return DynamicRadius.fromJson(map);
-}
-
-DynamicBorderRadius? parseDynamicBorderRadius(Map<String, dynamic>? map) {
-  if (map == null) return null;
-  return DynamicBorderRadius.fromJson(map);
-}
-
-DynamicOffset? parseDynamicOffset(Map<String, dynamic>? map) {
-  if (map == null) return null;
-  Dimension dx = parseDimension(map['dx']) ?? const Length(0);
-  Dimension dy = parseDimension(map['dy']) ?? const Length(0);
-  return DynamicOffset(dx, dy);
-}
-
+/// Reads a path that was saved with [DynamicPath.toJson].
+///
+/// The result is null if its size or its nodes are missing.
 DynamicPath? parseDynamicPath(Map<String, dynamic>? map) {
-  if (map == null) return null;
-  Size? size = parseSize(map["size"]);
-  List<DynamicNode>? nodes =
-      (map["nodes"] as List?)?.map((e) => DynamicNode.fromJson(e)).toList();
-  if (size == null || nodes == null) {
-    return null;
-  } else {
-    return DynamicPath(size: size, nodes: nodes);
-  }
+  final saved = SavedShape(map ?? const {});
+  final size = parseSize(saved.read('size'));
+  final nodes = saved.read<List<dynamic>>('nodes');
+  if (size == null || nodes == null) return null;
+  return DynamicPath(size: size, nodes: [
+    for (final node in nodes.whereType<Map<String, dynamic>>())
+      DynamicNode.fromJson(node),
+  ]);
 }
 
+/// Reads a shadow that was saved with [ShapeShadow.toJson].
 ShapeShadow? parseShapeShadow(Map<String, dynamic>? map) {
   if (map == null) return null;
-  Color color = parseColor(map["color"]) ?? const Color(0x00000000);
-  Offset offset = parseOffset(map["offset"]) ?? Offset.zero;
-  double blurRadius = (map["blurRadius"] ?? 0.0).toDouble();
-  double spreadRadius = (map["spreadRadius"] ?? 0.0).toDouble();
-  Gradient? gradient = parseGradient(map["gradient"]);
-  BlurStyle blurStyle =
-      BlurStyle.values.asNameMap()[map["blurStyle"]] ?? BlurStyle.normal;
-
+  final saved = SavedShape(map);
   return ShapeShadow(
-      color: color,
-      offset: offset,
-      blurRadius: blurRadius,
-      spreadRadius: spreadRadius,
-      gradient: gradient,
-      blurStyle: blurStyle);
-}
-
-MorphableShapeBorder? parseMorphableShapeBorder(Map<String, dynamic>? map) {
-  if (map == null || map["type"] == null) return null;
-
-  String shapeName = map["type"];
-  switch (shapeName) {
-    case "Arc":
-      return ArcShapeBorder.fromJson(map);
-    case "Arrow":
-      return ArrowShapeBorder.fromJson(map);
-    case "Bubble":
-      return BubbleShapeBorder.fromJson(map);
-    case "Circle":
-      return CircleShapeBorder.fromJson(map);
-    case "Polygon":
-      return PolygonShapeBorder.fromJson(map);
-    case "Rectangle":
-      return RectangleShapeBorder.fromJson(map);
-    case "RoundedRectangle":
-      return RoundedRectangleShapeBorder.fromJson(map);
-    case "Star":
-      return StarShapeBorder.fromJson(map);
-    case "Trapezoid":
-      return TrapezoidShapeBorder.fromJson(map);
-    case "Triangle":
-      return TriangleShapeBorder.fromJson(map);
-    case "Path":
-      return PathShapeBorder.fromJson(map);
-    default:
-      return null;
-  }
+    color: parseColor(saved.read('color')) ?? const Color(0x00000000),
+    offset: parseOffset(saved.read('offset')) ?? Offset.zero,
+    blurRadius: saved.number('blurRadius') ?? 0,
+    spreadRadius: saved.number('spreadRadius') ?? 0,
+    gradient: parseGradient(saved.read('gradient')),
+    blurStyle: saved.named('blurStyle', BlurStyle.values) ?? BlurStyle.normal,
+  );
 }

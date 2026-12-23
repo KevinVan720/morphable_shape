@@ -7,8 +7,8 @@ import 'test_utils.dart';
 Widget animated({
   ShapeBorder? shape,
   Decoration? decoration,
-  List<ShapeShadow>? shadows,
-  List<ShapeShadow>? insetShadows,
+  List<BoxShadow>? shadows,
+  List<BoxShadow>? insetShadows,
   MorphMethod? method,
   VoidCallback? onEnd,
   Size size = const Size(120, 90),
@@ -47,7 +47,7 @@ void main() {
       (tester) async {
     var ended = 0;
     await tester.pumpWidget(animated(
-      shape: const RectangleShapeBorder(border: solidBorder),
+      shape: const RectangleShapeBorder(side: solidBorder),
       decoration: const BoxDecoration(color: red),
       shadows: const [ShapeShadow(blurRadius: 3)],
       insetShadows: const [ShapeShadow(color: blue, spreadRadius: 2)],
@@ -55,7 +55,7 @@ void main() {
     ));
     expect(tester.takeException(), isNull);
     expect(currentShape(tester).shape,
-        const RectangleShapeBorder(border: solidBorder));
+        const RectangleShapeBorder(side: solidBorder));
 
     await tester.pump(const Duration(milliseconds: 10));
     await tester.pumpWidget(animated(
@@ -83,6 +83,7 @@ void main() {
   });
 
   testWidgets('every morph method still compiles and animates', (tester) async {
+    // ignore_for_file: deprecated_member_use_from_same_package
     for (final method in MorphMethod.values) {
       final tween = MorphableShapeBorderTween(
           begin: const StarShapeBorder(),
@@ -133,15 +134,130 @@ void main() {
     expect(tester.hasRunningAnimations, isFalse);
   });
 
-  test('ListShapeShadowTween', () {
-    final tween = ListShapeShadowTween(
-      begin: const [ShapeShadow(blurRadius: 2), ShapeShadow(color: red)],
-      end: const [ShapeShadow(blurRadius: 4)],
-    );
-    final middle = tween.lerp(0.5)!;
-    expect(middle.length, 2);
-    expect(middle[0].blurRadius, 3);
-    expect(tween.lerp(1)!.first, const ShapeShadow(blurRadius: 4));
-    expect(ListShapeShadowTween().lerp(0.5), isNull);
+  testWidgets('animates the shadows one by one', (tester) async {
+    Future<void> pump(List<BoxShadow>? shadows, List<BoxShadow>? inset) =>
+        tester.pumpWidget(animated(
+            shape: const CircleShapeBorder(),
+            shadows: shadows,
+            insetShadows: inset));
+    // Shadows of Flutter work as well.
+    await pump(const [BoxShadow(blurRadius: 2), BoxShadow(color: red)],
+        const [BoxShadow(blurRadius: 8)]);
+    await pump(const [ShapeShadow(blurRadius: 4)], null);
+    await tester.pump(const Duration(milliseconds: 100));
+    final DecoratedShadowedShape(:shadows!, :insetShadows!) =
+        currentShape(tester);
+    expect(shadows, hasLength(2));
+    expect(shadows[0].blurRadius, 3);
+    expect(shadows[1].color, red);
+    expect(insetShadows.single.blurRadius, 4);
+    await tester.pumpAndSettle();
+    expect(
+        currentShape(tester).shadows!.first, const ShapeShadow(blurRadius: 4));
   });
+
+  testWidgets('the child keeps its state when options come and go',
+      (tester) async {
+    int built = 0;
+    final child = _Counter(onInit: () => built++);
+    Widget shape({
+      ShapeBorder? shape,
+      Decoration? decoration,
+      List<BoxShadow>? shadows,
+      List<BoxShadow>? insetShadows,
+    }) =>
+        Directionality(
+          textDirection: TextDirection.ltr,
+          child: Center(
+            child: AnimatedDecoratedShadowedShape(
+              duration: const Duration(milliseconds: 100),
+              shape: shape,
+              decoration: decoration,
+              shadows: shadows,
+              insetShadows: insetShadows,
+              child: child,
+            ),
+          ),
+        );
+    const shadows = [BoxShadow(blurRadius: 3)];
+    for (final widget in [
+      shape(),
+      shape(shape: const CircleShapeBorder()),
+      shape(shape: const StarShapeBorder(side: solidBorder)),
+      shape(decoration: const BoxDecoration(color: red)),
+      shape(shadows: shadows),
+      shape(insetShadows: shadows),
+      shape(
+          shape: const RoundedRectangleBorder(),
+          decoration: const BoxDecoration(color: red),
+          shadows: shadows,
+          insetShadows: shadows),
+      shape(),
+    ]) {
+      await tester.pumpWidget(widget);
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+    }
+    expect(built, 1);
+  });
+
+  testWidgets('follows the text direction', (tester) async {
+    const shape = RectangleShapeBorder(
+        borderRadius:
+            BorderRadiusDirectional.only(topStart: Radius.circular(40)));
+    for (final direction in TextDirection.values) {
+      await tester.pumpWidget(Directionality(
+        textDirection: direction,
+        child: const Center(
+          child: DecoratedShadowedShape(
+            shape: shape,
+            decoration: BoxDecoration(color: red),
+            shadows: [BoxShadow(blurRadius: 3)],
+            insetShadows: [BoxShadow(blurRadius: 3)],
+            child:
+                ColoredBox(color: blue, child: SizedBox(width: 90, height: 90)),
+          ),
+        ),
+      ));
+      expect(tester.takeException(), isNull);
+      final box = tester.getRect(find.byType(ColoredBox));
+      final (round, sharp) = direction == TextDirection.ltr
+          ? (
+              box.topLeft + const Offset(4, 4),
+              box.topRight - const Offset(4, -4)
+            )
+          : (
+              box.topRight - const Offset(4, -4),
+              box.topLeft + const Offset(4, 4)
+            );
+      bool hits(Offset position) {
+        final result = tester.hitTestOnBinding(position);
+        final target = tester.renderObject(find.byType(ColoredBox));
+        return result.path.any((entry) => entry.target == target);
+      }
+
+      expect(hits(round), isFalse);
+      expect(hits(sharp), isTrue);
+    }
+  });
+}
+
+class _Counter extends StatefulWidget {
+  const _Counter({required this.onInit});
+
+  final VoidCallback onInit;
+
+  @override
+  State<_Counter> createState() => _CounterState();
+}
+
+class _CounterState extends State<_Counter> {
+  @override
+  void initState() {
+    super.initState();
+    widget.onInit();
+  }
+
+  @override
+  Widget build(BuildContext context) => const SizedBox(width: 50, height: 50);
 }

@@ -8,6 +8,7 @@ import 'package:morphable_shape/morphable_shape.dart';
 import 'package:morphable_shape/src/utils/lerp_gradient.dart';
 
 import 'outline_utils.dart';
+import 'preset_shapes.dart';
 import 'test_utils.dart';
 
 /// The border of a shape on a transparent background.
@@ -118,7 +119,7 @@ void main() {
                 ..style = PaintingStyle.stroke
                 ..strokeWidth = 5)),
       'based on a shape of Flutter': const _DashedBox(),
-      'based on a shape of this package': const _DashedShape(),
+      'of an app': const _DashedShape(),
       'two': const CircleBorder(side: thick) +
           const CircleBorder(side: BorderSide(color: red, width: 4)),
       for (final name in [
@@ -128,7 +129,7 @@ void main() {
         name: sampleShapes()[name]!,
     };
     const others = [
-      CircleShapeBorder(border: gradientBorder),
+      CircleShapeBorder(side: gradientBorder),
       StarShapeBorder(),
       RoundedRectangleShapeBorder(
           borderSides: RectangleBorderSides.only(top: solidBorder)),
@@ -172,8 +173,11 @@ void main() {
           begin:
               RoundedRectangleBorder(side: BorderSide(color: color, width: 10)),
           end: RectangleShapeBorder(
-              border: DynamicBorderSide(
-                  color: color, width: 10, gradient: gradient)),
+              side: DynamicBorderSide(
+                  color: color,
+                  width: 10,
+                  gradient: gradient,
+                  strokeAlign: BorderSide.strokeAlignCenter)),
           t: t,
         );
 
@@ -240,7 +244,7 @@ void main() {
 
     test('disappears in a curve that overshoots', () async {
       const shape = MorphShapeBorder(
-          begin: CircleShapeBorder(border: solidBorder),
+          begin: CircleShapeBorder(side: solidBorder),
           end: RectangleShapeBorder(),
           t: 1.1);
       final picture = await draw(shape);
@@ -253,17 +257,15 @@ void main() {
   group('a border that is only partly drawn', () {
     test('starts at a place that moves along the outline', () {
       const begin = RectangleShapeBorder(
-          border: DynamicBorderSide(
-              width: 6, color: red, end: Length(25, unit: LengthUnit.percent)));
+          side: DynamicBorderSide(width: 6, color: red, endFraction: 0.25));
       const end = StarShapeBorder(
-          border: DynamicBorderSide(
-              width: 6, color: red, end: Length(25, unit: LengthUnit.percent)));
+          side: DynamicBorderSide(width: 6, color: red, endFraction: 0.25));
       const steps = 60;
       Offset? last;
       for (int i = 0; i <= steps; i++) {
         final shape = MorphShapeBorder(begin: begin, end: end, t: i / steps);
         final outline = shapeOutlineOf(shape, size);
-        final (segment, position) = outline.start!;
+        final (segment, position) = outline.start;
         final start = outline.outer.pointAt(segment, position);
         if (last != null) expect((start - last).distance, lessThan(8));
         last = start;
@@ -271,30 +273,202 @@ void main() {
     });
 
     test('covers its part of the outline', () async {
-      const shape = MorphShapeBorder(
-        begin: CircleShapeBorder(
-            border: DynamicBorderSide(
-                width: 6,
-                color: red,
-                end: Length(50, unit: LengthUnit.percent))),
-        end: RectangleShapeBorder(
-            border: DynamicBorderSide(
-                width: 6,
-                color: red,
-                end: Length(50, unit: LengthUnit.percent))),
-        t: 0.5,
-      );
-      final picture = await draw(shape);
-      final path = shape.getOuterPath(Offset.zero & size);
-      final points = pointsOfPath(path, step: 1);
-      final covered = points.where((point) => picture.at(point) == red).length;
-      expect(covered / points.length, closeTo(0.5, 0.06));
+      for (final align in const [-1.0, 0.0, 1.0]) {
+        final side = DynamicBorderSide(
+            width: 6, color: red, endFraction: 0.5, strokeAlign: align);
+        final shape = MorphShapeBorder(
+          begin: CircleShapeBorder(side: side),
+          end: RectangleShapeBorder(side: side),
+          t: 0.5,
+        );
+        final picture = await draw(shape);
+        // The middle of the border.
+        final outline = shapeOutlineOf(shape, size).outer;
+        final points =
+            pointsOfPath(outline.moveSides(3 * align).toPath(), step: 1);
+        final covered =
+            points.where((point) => picture.at(point) == red).length;
+        expect(covered / points.length, closeTo(0.5, 0.06), reason: '$align');
+      }
+    });
+
+    /// Goes down from the middle of the right side, along the bottom, and up to
+    /// the middle of the left side.
+    const lowerHalf = DynamicBorderSide(
+        width: 10, color: red, beginFraction: 0.1, endFraction: 0.6);
+
+    test('has ends that are as wide as the border', () async {
+      for (final align in const [-1.0, -0.5, 0.0, 1.0]) {
+        for (final cap in StrokeCap.values) {
+          for (final color in const [red, half]) {
+            final picture = await draw(RectangleShapeBorder(
+                side: lowerHalf.copyWith(
+                    color: color, strokeAlign: align, strokeCap: cap)));
+            for (final middle in [120 + 5 * align, -5 * align]) {
+              for (final across in const [-3.5, 0, 3.5]) {
+                final x = (middle + across).floor() + 0.5;
+                final top = switch (cap) {
+                  StrokeCap.butt => 40,
+                  StrokeCap.square => 35,
+                  StrokeCap.round => 40 - sqrt(25 - pow(x - middle, 2)),
+                };
+                for (double y = 20.5; y < 60; y++) {
+                  // The pixels at its edge are only covered partly.
+                  if ((y - top).abs() < 1) continue;
+                  expect(picture.at(Offset(x, y)),
+                      looksLike(y > top ? color : nothing),
+                      reason: '$align, $cap, $color, at $x, $y');
+                }
+              }
+            }
+          }
+        }
+      }
+    });
+
+    test('can begin before the point where the outline starts', () async {
+      final expected = await draw(const RectangleShapeBorder(side: lowerHalf));
+      for (final side in [
+        lowerHalf.copyWith(shiftFraction: 1),
+        lowerHalf.copyWith(
+            beginFraction: 0.4, endFraction: 0.9, shiftFraction: 0.7),
+        // It doesn't matter which one comes first.
+        lowerHalf.copyWith(beginFraction: 0.6, endFraction: 0.1),
+      ]) {
+        final picture = await draw(RectangleShapeBorder(side: side));
+        expect(picture.differenceTo(expected), lessThan(1), reason: '$side');
+      }
+    });
+
+    test('is not drawn if it begins where it ends', () async {
+      final canvas = TestRecordingCanvas();
+      RectangleShapeBorder(side: lowerHalf.copyWith(beginFraction: 0.6))
+          .paint(canvas, Offset.zero & size);
+      expect(canvas.invocations, isEmpty);
+    });
+
+    test('does not get out of the way of what is inside', () {
+      const whole = CircleShapeBorder(side: BorderSide(width: 10));
+      const part = CircleShapeBorder(side: lowerHalf);
+      final rect = Offset.zero & size;
+      expect(whole.getInnerPath(rect).getBounds().width, lessThan(101));
+      // There would be a gap where nothing is drawn.
+      expect(part.getInnerPath(rect).getBounds().width, greaterThan(119));
+    });
+  });
+
+  test('the inner path is what a canvas leaves free inside of a border',
+      () async {
+    const size = Size(100, 80);
+    const rect = Rect.fromLTWH(0, 0, 100, 80);
+    Future<ByteData> pixelsOf(void Function(Canvas canvas) draw) async {
+      final recorder = ui.PictureRecorder();
+      draw(Canvas(recorder));
+      final image = await recorder.endRecording().toImage(100, 80);
+      final bytes = await image.toByteData();
+      image.dispose();
+      return bytes!;
+    }
+
+    final shapes = {
+      ...sampleShapes(),
+      ...presetShapes(size),
+      // Tips that are so sharp that the border leaves nothing of them.
+      'needle': const BubbleShapeBorder(arrowHeight: 60, arrowWidth: 8),
+      'thin tail': const ArrowShapeBorder(
+          arrowHeightFraction: 0.5, tailWidthFraction: 0.1),
+      'spikes': const StarShapeBorder(corners: 5, insetFraction: 0.8),
+      'tent': const TrapezoidShapeBorder(insetFraction: 0.48),
+    };
+    for (final MapEntry(key: name, value: shape) in shapes.entries) {
+      for (final width in const [2.0, 8.0]) {
+        final bordered = shape.copyWith(side: BorderSide(width: width));
+        final outer = bordered.getOuterPath(rect);
+        final free = await pixelsOf((canvas) => canvas
+          ..drawPath(outer, Paint())
+          ..drawPath(
+              outer,
+              Paint()
+                ..style = PaintingStyle.stroke
+                ..strokeWidth = 2 * width
+                ..blendMode = BlendMode.clear));
+        final inner = await pixelsOf(
+            (canvas) => canvas.drawPath(bordered.getInnerPath(rect), Paint()));
+        int different = 0;
+        for (int i = 3; i < free.lengthInBytes; i += 4) {
+          if ((free.getUint8(i) - inner.getUint8(i)).abs() > 160) different++;
+        }
+        expect(different, lessThan(12), reason: '$name, $width');
+      }
+    }
+  });
+
+  group('a border looks like one of Flutter', () {
+    // The box of Flutter has round corners on the outside even if it is sharp.
+    const corners = BorderRadius.only(
+        topLeft: Radius.circular(30),
+        topRight: Radius.circular(10),
+        bottomLeft: Radius.circular(20),
+        bottomRight: Radius.circular(12));
+    for (final align in const [-1.0, -0.6, 0.0, 0.6, 1.0]) {
+      for (final color in const [red, half]) {
+        test('with an alignment of $align, in $color', () async {
+          final side = BorderSide(width: 9, color: color, strokeAlign: align);
+          for (final (shape, expected, size) in [
+            (
+              RectangleShapeBorder(borderRadius: corners, side: side),
+              RoundedRectangleBorder(borderRadius: corners, side: side),
+              const Size(120, 80)
+            ),
+            (
+              RoundedRectangleShapeBorder(borderRadius: corners, side: side),
+              RoundedRectangleBorder(borderRadius: corners, side: side),
+              const Size(120, 80)
+            ),
+            (
+              RectangleShapeBorder(side: side),
+              Border.fromBorderSide(side),
+              const Size(120, 80)
+            ),
+            (
+              CircleShapeBorder(side: side),
+              CircleBorder(side: side),
+              const Size(80, 80)
+            ),
+          ]) {
+            final own = await Picture.of(shape, size);
+            final flutter = await Picture.of(expected, size);
+            // Its edges are a little smoother in some versions of Flutter.
+            expect(own.differenceTo(flutter), lessThan(30),
+                reason: '$expected');
+          }
+        });
+      }
+    }
+
+    test('that has corners', () async {
+      for (final (join, isFilled) in const [
+        (StrokeJoin.miter, true),
+        (StrokeJoin.round, false),
+        (StrokeJoin.bevel, false),
+      ]) {
+        for (final align in const [0.6, 1.0]) {
+          final picture = await draw(RectangleShapeBorder(
+              side: DynamicBorderSide(
+                  width: 9, color: red, strokeAlign: align, strokeJoin: join)));
+          final edge = -9 * (1 + align) / 2;
+          expect(picture.at(Offset(edge + 1, edge + 1)),
+              looksLike(isFilled ? red : nothing),
+              reason: '$join, $align');
+          expect(picture.at(Offset(edge + 1, 40)), looksLike(red));
+        }
+      }
     });
   });
 
   group('a border with four sides', () {
     const translucentSides = RoundedRectangleShapeBorder(
-      borderRadius: DynamicBorderRadius.all(DynamicRadius.circular(Length(20))),
+      borderRadius: BorderRadius.all(Radius.circular(20)),
       borderSides:
           RectangleBorderSides.all(DynamicBorderSide(width: 10, color: half)),
     );
@@ -330,8 +504,7 @@ void main() {
     test('keeps its colors if the other shape runs the other way around',
         () async {
       const box = RoundedRectangleShapeBorder(
-        borderRadius:
-            DynamicBorderRadius.all(DynamicRadius.circular(Length(20))),
+        borderRadius: BorderRadius.all(Radius.circular(20)),
         borderSides: RectangleBorderSides.only(
           top: DynamicBorderSide(width: 10, color: red),
           right: DynamicBorderSide(width: 10, color: Color(0xFF00FF00)),
@@ -360,8 +533,7 @@ void main() {
 
     test('gives the whole corner to a side whose neighbor is not drawn',
         () async {
-      const radius =
-          DynamicBorderRadius.all(DynamicRadius.circular(Length(30)));
+      const radius = BorderRadius.all(Radius.circular(30));
       const top = DynamicBorderSide(width: 10, color: red);
       const shape = RoundedRectangleShapeBorder(
           borderRadius: radius,
@@ -380,9 +552,7 @@ void main() {
           borderSides: RectangleBorderSides.only(
               top: top,
               right: DynamicBorderSide(width: 10, style: BorderStyle.none)));
-      final picture = await draw(hidden);
-      expect(picture.at(const Offset(115, 60)), looksLike(nothing));
-      expect(picture.at(const Offset(115, 20)), looksLike(red));
+      expect((await draw(hidden)).differenceTo(await draw(shape)), 0);
     });
 
     test('fades in a side that is not drawn', () async {
@@ -411,7 +581,7 @@ void main() {
         RoundedRectangleShapeBorder(
             borderSides: RectangleBorderSides.all(
                 DynamicBorderSide(width: 5, color: nothing))),
-        CircleShapeBorder(border: DynamicBorderSide(width: 5, color: nothing)),
+        CircleShapeBorder(side: DynamicBorderSide(width: 5, color: nothing)),
         StarShapeBorder(),
       ];
       for (final begin in invisible) {
@@ -426,12 +596,12 @@ void main() {
 
     test('has no inner outline if no side is drawn', () {
       const shape = RoundedRectangleShapeBorder();
-      expect(shapeOutlineOf(shape, size).inner, isNull);
+      expect(shapeOutlineOf(shape, size).innerEdge, isNull);
       expect(
           shapeOutlineOf(
                   MorphShapeBorder.lerp(shape, const CircleShapeBorder(), 0.5),
                   size)
-              .inner,
+              .innerEdge,
           isNull);
     });
 
@@ -455,9 +625,32 @@ void main() {
       expect(picture.at(const Offset(100, 40)), looksLike(nothing));
     });
 
+    test('stays visible when it gets another kind of gradient', () async {
+      const kinds = [linearGradient, radialGradient, sweepGradient];
+      for (final gradient in kinds) {
+        for (final other in kinds) {
+          for (final t in const [0.25, 0.5, 0.75]) {
+            final picture = await draw(MorphShapeBorder(
+              begin: RoundedRectangleShapeBorder(
+                  borderSides: RectangleBorderSides.all(
+                      DynamicBorderSide(width: 8, gradient: gradient))),
+              end: RoundedRectangleShapeBorder(
+                  borderSides: RectangleBorderSides.all(
+                      DynamicBorderSide(width: 8, gradient: other))),
+              t: t,
+            ));
+            expect(picture.at(const Offset(60, 4)).a, greaterThan(0.99));
+          }
+        }
+      }
+    });
+
     test('turns into a line', () async {
       const line = RectangleShapeBorder(
-          border: DynamicBorderSide(width: 8, color: green));
+          side: DynamicBorderSide(
+              width: 8,
+              color: green,
+              strokeAlign: BorderSide.strokeAlignCenter));
       final morphs = [
         for (final begin in [
           const RoundedRectangleShapeBorder(
@@ -521,6 +714,29 @@ void main() {
           linearGradient);
     });
 
+    test('turns one kind into another one through a single color', () {
+      const kinds = [linearGradient, radialGradient, sweepGradient];
+      for (final a in kinds) {
+        for (final b in kinds) {
+          if (a == b) continue;
+          final before = lerpGradient(a, b, red, blue, 0.5 - 1e-9)!;
+          final after = lerpGradient(a, b, red, blue, 0.5)!;
+          expect(before.runtimeType, a.runtimeType);
+          expect(after.runtimeType, b.runtimeType);
+          expect([...before.colors, ...after.colors],
+              everyElement(looksLike(before.colors.first)));
+          for (double t = 0; t <= 1; t += 0.125) {
+            final gradient = lerpGradient(a, b, red, blue, t)!;
+            expect(
+                [for (final color in gradient.colors) color.a], everyElement(1),
+                reason: '$a > $b at $t');
+          }
+          expect(lerpGradient(a, b, red, blue, 0)!.colors, a.colors);
+          expect(lerpGradient(a, b, red, blue, 1)!.colors, b.colors);
+        }
+      }
+    });
+
     test('fades gradients it does not know', () {
       const gradient = _CustomGradient(colors: [red, blue]);
       expect(lerpGradient(null, gradient, color, red, 0.5),
@@ -554,33 +770,29 @@ class _DashedBox extends RoundedRectangleBorder {
       _paintDashes(canvas, rect);
 }
 
-/// A shape of an app that is based on this package, but draws itself.
-class _DashedShape extends MorphableShapeBorder {
+/// A shape of an app that draws itself.
+class _DashedShape extends OutlinedBorder {
   const _DashedShape();
 
   @override
   EdgeInsetsGeometry get dimensions => const EdgeInsets.all(6);
 
   @override
-  DynamicPath generateOuterDynamicPath(Rect rect) =>
-      const RectangleShapeBorder().generateOuterDynamicPath(rect);
+  Path getOuterPath(Rect rect, {TextDirection? textDirection}) => _box(rect);
 
   @override
-  DynamicPath generateInnerDynamicPath(Rect rect) =>
-      generateOuterDynamicPath(rect.deflate(6));
+  Path getInnerPath(Rect rect, {TextDirection? textDirection}) =>
+      _box(rect.deflate(6));
 
   @override
   void paint(Canvas canvas, Rect rect, {TextDirection? textDirection}) =>
       _paintDashes(canvas, rect);
 
   @override
-  bool isSameMorphGeometry(MorphableShapeBorder shape) => shape is _DashedShape;
+  _DashedShape copyWith({BorderSide? side}) => this;
 
   @override
-  MorphableShapeBorder copyWith() => this;
-
-  @override
-  Map<String, dynamic> toJson() => {};
+  _DashedShape scale(double t) => this;
 }
 
 class _CustomGradient extends Gradient {

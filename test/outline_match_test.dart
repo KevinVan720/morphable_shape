@@ -7,6 +7,7 @@ import 'package:morphable_shape/src/morph/outline.dart';
 import 'package:morphable_shape/src/morph/outline_match.dart';
 
 import 'outline_utils.dart';
+import 'preset_shapes.dart';
 import 'test_utils.dart';
 
 /// The outlines between two shapes.
@@ -34,8 +35,7 @@ double lopsidedness(Outline outline, {double? centerX, double? centerY}) {
 }
 
 void main() {
-  final presets = allPresets();
-  final names = presets.keys.toList();
+  final names = presetShapes(Size.zero).keys.toList();
   const sizes = [Size(200, 200), Size(280, 100)];
 
   /// The names of all pairs of presets.
@@ -50,7 +50,9 @@ void main() {
   test('is the same on the way back', () {
     for (final size in sizes) {
       final outlines = {
-        for (final name in names) name: outlineOf(presets[name]!, size),
+        for (final MapEntry(key: name, value: shape)
+            in presetShapes(size).entries)
+          name: outlineOf(shape, size),
       };
       for (final (a, b) in pairs()) {
         final way = Way(outlines[a]!, outlines[b]!, size);
@@ -62,15 +64,19 @@ void main() {
   });
 
   group('between all presets', () {
+    late Map<String, ShapeBorder> presets;
     late Map<String, Outline> outlines;
     Outline at(String a, String b, double t, Size size) => outlineOf(
         MorphShapeBorder(begin: presets[a]!, end: presets[b]!, t: t), size);
 
     for (final size in sizes) {
       group('$size', () {
-        setUpAll(() => outlines = {
-              for (final name in names) name: outlineOf(presets[name]!, size),
-            });
+        setUpAll(() {
+          presets = presetShapes(size);
+          outlines = {
+            for (final name in names) name: outlineOf(presets[name]!, size),
+          };
+        });
 
         test('a morph starts and ends with the exact outlines', () {
           for (final (a, b) in pairs()) {
@@ -138,8 +144,7 @@ void main() {
     const radius = Radius.circular(20);
     final shapes = <String, ShapeBorder>{
       'box': const RectangleShapeBorder(
-          borderRadius:
-              DynamicBorderRadius.all(DynamicRadius.circular(Length(20)))),
+          borderRadius: BorderRadius.all(Radius.circular(20))),
       'cut box':
           const BeveledRectangleBorder(borderRadius: BorderRadius.all(radius)),
       'soft box': const ContinuousRectangleBorder(
@@ -150,11 +155,11 @@ void main() {
           points: 8, innerRadiusRatio: 0.7, pointRounding: 0.4),
       'hexagon': const StarBorder.polygon(sides: 6, pointRounding: 0.3),
       'pentagon': const PolygonShapeBorder(
-          cornerRadius: Length(10), cornerStyle: CornerStyle.cutout),
-      for (final side in ShapeSide.values) ...{
-        'arrow ${side.name}': ArrowShapeBorder(side: side),
-        'bubble ${side.name}': BubbleShapeBorder(side: side),
-        'arc ${side.name}': ArcShapeBorder(side: side),
+          cornerRadius: 10, cornerStyle: CornerStyle.cutout),
+      for (final edge in ShapeSide.values) ...{
+        'arrow ${edge.name}': ArrowShapeBorder(edge: edge),
+        'bubble ${edge.name}': BubbleShapeBorder(edge: edge),
+        'arc ${edge.name}': ArcShapeBorder(edge: edge),
       },
     };
     int count = 0;
@@ -179,18 +184,35 @@ void main() {
     expect(count, greaterThan(300));
   });
 
+  test('no shape vanishes on the way, however deep its notches are', () {
+    final shapes = sampleShapes().entries.toList();
+    for (final size in const [Size(130, 50), Size(60, 140), Size(100, 80)]) {
+      double areaAt(ShapeBorder shape) =>
+          areaOf(pointsOf(outlineOf(shape, size), perCurve: 4));
+      final areas = [for (final shape in shapes) areaAt(shape.value)];
+      for (final (i, MapEntry(key: a, value: begin)) in shapes.indexed) {
+        for (final (k, MapEntry(key: b, value: end)) in shapes.indexed) {
+          if (k <= i) continue;
+          final halfway =
+              areaAt(MorphShapeBorder(begin: begin, end: end, t: 0.5));
+          expect(halfway, greaterThan(0.85 * min(areas[i], areas[k])),
+              reason: '$a > $b in $size');
+        }
+      }
+    }
+  });
+
   test('smooth shapes stay smooth', () {
-    const radius = Length(20);
+    const radius = 20.0;
     final shapes = <String, ShapeBorder>{
       'box': const RectangleShapeBorder(
-          borderRadius:
-              DynamicBorderRadius.all(DynamicRadius.circular(radius))),
+          borderRadius: BorderRadius.all(Radius.circular(radius))),
       'stadium': const StadiumBorder(),
       'circle': const CircleShapeBorder(),
       'triangle': const PolygonShapeBorder(sides: 3, cornerRadius: radius),
       'hexagon': const PolygonShapeBorder(sides: 6, cornerRadius: radius),
-      'star': const StarShapeBorder(
-          corners: 5, cornerRadius: Length(8), insetRadius: Length(8)),
+      'star':
+          const StarShapeBorder(corners: 5, cornerRadius: 8, insetRadius: 8),
     };
     for (final MapEntry(key: a, value: begin) in shapes.entries) {
       for (final MapEntry(key: b, value: end) in shapes.entries) {

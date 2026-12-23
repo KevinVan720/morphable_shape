@@ -1,12 +1,13 @@
-import 'package:morphable_shape/src/common_includes.dart';
+import 'package:flutter/foundation.dart';
+import 'package:flutter/painting.dart';
+import 'package:morphable_shape/src/ui_data_classes/corner_style.dart';
+import 'package:morphable_shape/src/utils/saved_shape.dart';
+import 'package:morphable_shape/src/utils/scaled_side.dart';
 
-///classes for configuring the border and corner of a rectangle
+/// The styles of the four corners of a box.
+@immutable
 class RectangleCornerStyles {
-  final CornerStyle topLeft;
-  final CornerStyle bottomLeft;
-  final CornerStyle topRight;
-  final CornerStyle bottomRight;
-
+  /// Corners with different styles. Those that are left out are rounded.
   const RectangleCornerStyles.only({
     this.topLeft = CornerStyle.rounded,
     this.bottomLeft = CornerStyle.rounded,
@@ -14,30 +15,36 @@ class RectangleCornerStyles {
     this.bottomRight = CornerStyle.rounded,
   });
 
+  /// Four corners with the same [style].
   const RectangleCornerStyles.all(CornerStyle style)
       : topLeft = style,
         bottomLeft = style,
         topRight = style,
         bottomRight = style;
 
-  static RectangleCornerStyles fromJson(Map map) {
-    return RectangleCornerStyles.only(
-        topLeft: parseCornerStyle(map['topLeft']) ?? CornerStyle.rounded,
-        bottomLeft: parseCornerStyle(map['bottomLeft']) ?? CornerStyle.rounded,
-        topRight: parseCornerStyle(map['topRight']) ?? CornerStyle.rounded,
-        bottomRight:
-            parseCornerStyle(map['bottomRight']) ?? CornerStyle.rounded);
+  /// Reads what [toJson] has saved.
+  factory RectangleCornerStyles.fromJson(Map<dynamic, dynamic> map) {
+    final saved = SavedShape(map);
+    return const RectangleCornerStyles.all(CornerStyle.rounded).copyWith(
+      topLeft: saved.cornerStyle('topLeft'),
+      bottomLeft: saved.cornerStyle('bottomLeft'),
+      topRight: saved.cornerStyle('topRight'),
+      bottomRight: saved.cornerStyle('bottomRight'),
+    );
   }
 
-  Map<String, dynamic> toJson() {
-    return {
-      "topLeft": topLeft.toJson(),
-      "bottomLeft": bottomLeft.toJson(),
-      "topRight": topRight.toJson(),
-      "bottomRight": bottomRight.toJson()
-    };
-  }
+  /// The styles as a map that can be encoded as JSON.
+  Map<String, dynamic> toJson() => {
+        'topLeft': topLeft.name,
+        'bottomLeft': bottomLeft.name,
+        'topRight': topRight.name,
+        'bottomRight': bottomRight.name,
+      };
 
+  /// The style of this corner.
+  final CornerStyle topLeft, bottomLeft, topRight, bottomRight;
+
+  /// The same styles, except for those that are given.
   RectangleCornerStyles copyWith({
     CornerStyle? topLeft,
     CornerStyle? bottomLeft,
@@ -53,70 +60,78 @@ class RectangleCornerStyles {
   }
 
   @override
-  bool operator ==(Object other) {
-    if (identical(this, other)) return true;
-    if (other.runtimeType != runtimeType) return false;
-    return other is RectangleCornerStyles &&
-        other.topLeft == topLeft &&
-        other.bottomLeft == bottomLeft &&
-        other.topRight == topRight &&
-        other.bottomRight == bottomRight;
-  }
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is RectangleCornerStyles &&
+          other.topLeft == topLeft &&
+          other.bottomLeft == bottomLeft &&
+          other.topRight == topRight &&
+          other.bottomRight == bottomRight;
 
   @override
   int get hashCode => Object.hash(topLeft, bottomLeft, topRight, bottomRight);
 }
 
+/// Four different borders, one for each side of a box.
+///
+/// They are always drawn inside of the box, no matter what their `strokeAlign`
+/// is. Those that are a [DynamicBorderSide] can have a gradient.
+@immutable
 class RectangleBorderSides {
-  final DynamicBorderSide top;
-  final DynamicBorderSide bottom;
-  final DynamicBorderSide left;
-  final DynamicBorderSide right;
-
+  /// Sides with different borders. Those that are left out have none.
   const RectangleBorderSides.only({
-    this.top = DynamicBorderSide.none,
-    this.bottom = DynamicBorderSide.none,
-    this.left = DynamicBorderSide.none,
-    this.right = DynamicBorderSide.none,
+    this.top = BorderSide.none,
+    this.bottom = BorderSide.none,
+    this.left = BorderSide.none,
+    this.right = BorderSide.none,
   });
 
-  const RectangleBorderSides.all(DynamicBorderSide border)
+  /// Four sides with the same [border].
+  const RectangleBorderSides.all(BorderSide border)
       : top = border,
         bottom = border,
         left = border,
         right = border;
 
-  const RectangleBorderSides.symmetric(
-      {DynamicBorderSide horizontal = DynamicBorderSide.none,
-      DynamicBorderSide vertical = DynamicBorderSide.none})
-      : top = horizontal,
+  /// The top and the bottom have the [horizontal] border, the left and the right
+  /// side have the [vertical] one.
+  const RectangleBorderSides.symmetric({
+    BorderSide horizontal = BorderSide.none,
+    BorderSide vertical = BorderSide.none,
+  })  : top = horizontal,
         bottom = horizontal,
         left = vertical,
         right = vertical;
 
-  static RectangleBorderSides fromJson(Map map) {
-    return RectangleBorderSides.only(
-      top: parseDynamicBorderSide(map['top']) ?? DynamicBorderSide.none,
-      bottom: parseDynamicBorderSide(map['bottom']) ?? DynamicBorderSide.none,
-      left: parseDynamicBorderSide(map['left']) ?? DynamicBorderSide.none,
-      right: parseDynamicBorderSide(map['right']) ?? DynamicBorderSide.none,
+  /// Reads what [toJson] has saved.
+  factory RectangleBorderSides.fromJson(Map<dynamic, dynamic> map) {
+    BorderSide? side(String key) =>
+        SavedShape(map).side(key, strokeAlign: BorderSide.strokeAlignInside);
+    return const RectangleBorderSides.only().copyWith(
+      top: side('top'),
+      bottom: side('bottom'),
+      left: side('left'),
+      right: side('right'),
     );
   }
 
-  Map<String, dynamic> toJson() {
-    return {
-      "top": top.toJson(),
-      "bottom": bottom.toJson(),
-      "left": left.toJson(),
-      "right": right.toJson()
-    };
-  }
+  /// The borders as a map that can be encoded as JSON.
+  Map<String, dynamic> toJson() => {
+        'top': sideToJson(top),
+        'bottom': sideToJson(bottom),
+        'left': sideToJson(left),
+        'right': sideToJson(right),
+      };
 
+  /// The border of this side.
+  final BorderSide top, bottom, left, right;
+
+  /// The same borders, except for those that are given.
   RectangleBorderSides copyWith({
-    DynamicBorderSide? top,
-    DynamicBorderSide? bottom,
-    DynamicBorderSide? left,
-    DynamicBorderSide? right,
+    BorderSide? top,
+    BorderSide? bottom,
+    BorderSide? left,
+    BorderSide? right,
   }) {
     return RectangleBorderSides.only(
       top: top ?? this.top,
@@ -126,16 +141,22 @@ class RectangleBorderSides {
     );
   }
 
+  /// The same borders, [t] times as wide.
+  RectangleBorderSides scale(double t) => RectangleBorderSides.only(
+        top: top.scaled(t),
+        bottom: bottom.scaled(t),
+        left: left.scaled(t),
+        right: right.scaled(t),
+      );
+
   @override
-  bool operator ==(Object other) {
-    if (identical(this, other)) return true;
-    if (other.runtimeType != runtimeType) return false;
-    return other is RectangleBorderSides &&
-        other.top == top &&
-        other.bottom == bottom &&
-        other.left == left &&
-        other.right == right;
-  }
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is RectangleBorderSides &&
+          other.top == top &&
+          other.bottom == bottom &&
+          other.left == left &&
+          other.right == right;
 
   @override
   int get hashCode => Object.hash(top, bottom, left, right);

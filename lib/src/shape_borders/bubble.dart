@@ -1,220 +1,178 @@
-import 'package:morphable_shape/src/common_includes.dart';
+import 'dart:math';
 
-///Bubble shape, with a triangular tip and equal radius rounded corner
-///The corner parameter is where the tip calculates its positions
-class BubbleShapeBorder extends OutlinedShapeBorder {
-  final ShapeSide side;
+import 'package:flutter/painting.dart';
+import 'package:morphable_shape/src/dynamic_path/dynamic_path.dart';
+import 'package:morphable_shape/src/morphable_shape_border.dart';
+import 'package:morphable_shape/src/ui_data_classes/shape_side.dart';
+import 'package:morphable_shape/src/utils/fractions.dart';
+import 'package:morphable_shape/src/utils/geometry.dart';
+import 'package:morphable_shape/src/utils/saved_shape.dart';
+import 'package:morphable_shape/src/utils/scaled_side.dart';
 
-  final Dimension borderRadius;
-  final Dimension arrowHeight;
-  final Dimension arrowWidth;
-
-  ///arrow position is calculated from the left (if at top or bottom)
-  ///or from the top (if at left or right)
-  ///if you want to calculate from the other side, you can use for example
-  ///100.toPercentLength-10.toPXLength
-  final Dimension arrowCenterPosition;
-  final Dimension arrowHeadPosition;
-
+/// A speech bubble: a box with round corners, and an arrow at one edge.
+class BubbleShapeBorder extends MorphableShapeBorder {
+  /// Creates a bubble with an arrow at an [edge].
   const BubbleShapeBorder({
-    super.border = DynamicBorderSide.none,
-    this.side = ShapeSide.bottom,
-    this.borderRadius = const Length(6),
-    this.arrowHeight = const Length(20, unit: LengthUnit.percent),
-    this.arrowWidth = const Length(30, unit: LengthUnit.percent),
-    this.arrowCenterPosition = const Length(50, unit: LengthUnit.percent),
-    this.arrowHeadPosition = const Length(50, unit: LengthUnit.percent),
-  });
+    BorderSide side = BorderSide.none,
+    this.edge = ShapeSide.bottom,
+    this.borderRadius = 6,
+    this.arrowHeight = 12,
+    this.arrowWidth = 20,
+    this.arrowCenterFraction = 0.5,
+    this.arrowHeadFraction = 0.5,
+    @Deprecated('Use side. This will be removed in 4.0.0.') BorderSide? border,
+  })  : assert(
+            arrowCenterFraction >= 0 && arrowCenterFraction <= 1, notAFraction),
+        assert(arrowHeadFraction >= 0 && arrowHeadFraction <= 1, notAFraction),
+        super(side: border ?? side);
 
-  BubbleShapeBorder.fromJson(Map<String, dynamic> map)
-      : side = parseShapeSide(map["side"]) ?? ShapeSide.bottom,
-        borderRadius = parseDimension(map["borderRadius"]) ?? const Length(6),
-        arrowHeight =
-            parseDimension(map["arrowHeight"]) ?? 20.0.toPercentLength,
-        arrowWidth = parseDimension(map["arrowWidth"]) ?? 30.0.toPercentLength,
-        arrowCenterPosition =
-            parseDimension(map["arrowCenterPosition"]) ?? 50.0.toPercentLength,
-        arrowHeadPosition =
-            parseDimension(map["arrowHeadPosition"]) ?? 50.0.toPercentLength,
-        super(
-            border: parseDynamicBorderSide(map["border"]) ??
-                DynamicBorderSide.none);
+  /// Reads what [toJson] has saved.
+  ///
+  /// The [size] of the box is only needed for a file of version 2 with a
+  /// percentage, or with a position in pixels.
+  factory BubbleShapeBorder.fromJson(Map<String, dynamic> map, {Size? size}) {
+    final saved = SavedShape(map, size);
+    final box = const BubbleShapeBorder().copyWith(edge: saved.edge('side'));
+    final shape = box.copyWith(
+      borderRadius: saved.pixels('borderRadius', (box) => box.shortestSide),
+      arrowHeight: saved.pixels('arrowHeight', box.edge.depthIn),
+      arrowWidth: saved.pixels('arrowWidth', box.edge.lengthIn),
+      arrowCenterFraction:
+          saved.fraction('arrowCenterPosition', box.edge.lengthIn),
+      arrowHeadFraction: saved.fraction('arrowHeadPosition', box.edge.lengthIn),
+    );
+    return shape.copyWith(side: saved.borderOf(shape));
+  }
+
+  /// The edge with the arrow.
+  final ShapeSide edge;
+
+  /// The radius of all four corners, in pixels.
+  final double borderRadius;
+
+  /// How long the arrow is, in pixels. The rest of the box is for the bubble.
+  final double arrowHeight;
+
+  /// How wide the arrow is at the bubble, in pixels.
+  final double arrowWidth;
+
+  /// Where the arrow is, from 0 at the left to 1 at the right. If it is at the
+  /// left or the right edge, 0 is the top and 1 the bottom.
+  final double arrowCenterFraction;
+
+  /// Where the arrow points at, from 0 to 1 like [arrowCenterFraction].
+  final double arrowHeadFraction;
 
   @override
-  Map<String, dynamic> toJson() {
-    Map<String, dynamic> rst = {"type": "Bubble"};
-    rst.addAll(super.toJson());
-    rst["side"] = side.toJson();
-    rst["borderRadius"] = borderRadius.toJson();
-    rst["arrowHeight"] = arrowHeight.toJson();
-    rst["arrowWidth"] = arrowWidth.toJson();
-    rst["arrowCenterPosition"] = arrowCenterPosition.toJson();
-    rst["arrowHeadPosition"] = arrowHeadPosition.toJson();
-
-    return rst;
-  }
+  Map<String, dynamic> toJson() => {
+        'type': 'Bubble',
+        'border': sideToJson(side),
+        'side': edge.name,
+        'borderRadius': pixelsToJson(borderRadius),
+        'arrowHeight': pixelsToJson(arrowHeight),
+        'arrowWidth': pixelsToJson(arrowWidth),
+        'arrowCenterPosition': fractionToJson(arrowCenterFraction),
+        'arrowHeadPosition': fractionToJson(arrowHeadFraction),
+      };
 
   @override
   BubbleShapeBorder copyWith({
-    ShapeSide? side,
-    Dimension? borderRadius,
-    Dimension? arrowHeight,
-    Dimension? arrowWidth,
-    Dimension? arrowCenterPosition,
-    Dimension? arrowHeadPosition,
-    DynamicBorderSide? border,
+    BorderSide? side,
+    ShapeSide? edge,
+    double? borderRadius,
+    double? arrowHeight,
+    double? arrowWidth,
+    double? arrowCenterFraction,
+    double? arrowHeadFraction,
   }) {
     return BubbleShapeBorder(
-      border: border ?? this.border,
       side: side ?? this.side,
+      edge: edge ?? this.edge,
       borderRadius: borderRadius ?? this.borderRadius,
       arrowHeight: arrowHeight ?? this.arrowHeight,
       arrowWidth: arrowWidth ?? this.arrowWidth,
-      arrowCenterPosition: arrowCenterPosition ?? this.arrowCenterPosition,
-      arrowHeadPosition: arrowHeadPosition ?? this.arrowHeadPosition,
+      arrowCenterFraction: arrowCenterFraction ?? this.arrowCenterFraction,
+      arrowHeadFraction: arrowHeadFraction ?? this.arrowHeadFraction,
     );
   }
 
   @override
-  bool isSameMorphGeometry(MorphableShapeBorder shape) {
-    return shape is BubbleShapeBorder && side == shape.side;
-  }
-
-  @override
-  DynamicPath generateOuterDynamicPath(Rect rect) {
-    final size = rect.size;
-
-    double borderRadius;
-    double arrowHeight;
-    double arrowWidth;
-    double arrowCenterPosition;
-    double arrowHeadPosition;
-    borderRadius =
-        this.borderRadius.toPX(constraint: min(size.height, size.width));
-    if (side.isHorizontal) {
-      arrowHeight = this.arrowHeight.toPX(constraint: size.height);
-      arrowWidth = this.arrowWidth.toPX(constraint: size.width);
-      arrowCenterPosition =
-          this.arrowCenterPosition.toPX(constraint: size.width);
-      arrowHeadPosition = this.arrowHeadPosition.toPX(constraint: size.width);
-    } else {
-      arrowHeight = this.arrowHeight.toPX(constraint: size.width);
-      arrowWidth = this.arrowWidth.toPX(constraint: size.height);
-      arrowCenterPosition =
-          this.arrowCenterPosition.toPX(constraint: size.height);
-      arrowHeadPosition = this.arrowHeadPosition.toPX(constraint: size.height);
-    }
-
-    List<DynamicNode> nodes = [];
-
-    final double spacingLeft = side == ShapeSide.left ? arrowHeight : 0;
-    final double spacingTop = side == ShapeSide.top ? arrowHeight : 0;
-    final double spacingRight = side == ShapeSide.right ? arrowHeight : 0;
-    final double spacingBottom = side == ShapeSide.bottom ? arrowHeight : 0;
-
-    final double left = spacingLeft + rect.left;
-    final double top = spacingTop + rect.top;
-    final double right = rect.right - spacingRight;
-    final double bottom = rect.bottom - spacingBottom;
-
-    double radiusBound = 0;
-
-    if (side.isHorizontal) {
-      arrowCenterPosition = arrowCenterPosition.clamp(0, size.width);
-      arrowHeadPosition = arrowHeadPosition.clamp(0, size.width);
-      arrowWidth = arrowWidth.clamp(
-          0, 2 * min(arrowCenterPosition, size.width - arrowCenterPosition));
-      radiusBound = min(
-          min(right - arrowCenterPosition - arrowWidth / 2,
-              arrowCenterPosition - arrowWidth / 2 - left),
-          (bottom - top) / 2);
-      borderRadius =
-          borderRadius.clamp(0.0, radiusBound >= 0 ? radiusBound : 0);
-    } else {
-      arrowCenterPosition = arrowCenterPosition.clamp(0, size.height);
-      arrowHeadPosition = arrowHeadPosition.clamp(0, size.height);
-      arrowWidth = arrowWidth.clamp(
-          0, 2 * min(arrowCenterPosition, size.height - arrowCenterPosition));
-      radiusBound = min(
-          min(bottom - arrowCenterPosition - arrowWidth / 2,
-              arrowCenterPosition - arrowWidth / 2 - top),
-          (right - left) / 2);
-      borderRadius = borderRadius.clamp(
-        0.0,
-        radiusBound >= 0 ? radiusBound : 0,
+  BubbleShapeBorder scale(double t) => copyWith(
+        side: side.scaled(t),
+        borderRadius: borderRadius * t,
+        arrowHeight: arrowHeight * t,
+        arrowWidth: arrowWidth * t,
       );
+
+  @override
+  bool isSameMorphGeometry(MorphableShapeBorder shape) =>
+      shape is BubbleShapeBorder && shape.edge == edge;
+
+  @override
+  DynamicPath generateOuterDynamicPath(Rect rect,
+      {TextDirection? textDirection}) {
+    final size = rect.size;
+    final length = edge.lengthIn(size);
+    final height = arrowHeight.clamp(0.0, edge.depthIn(size));
+    final Rect(:left, :top, :right, :bottom) = switch (edge) {
+      ShapeSide.top => Rect.fromLTRB(0, height, size.width, size.height),
+      ShapeSide.right => Rect.fromLTRB(0, 0, size.width - height, size.height),
+      ShapeSide.bottom => Rect.fromLTRB(0, 0, size.width, size.height - height),
+      ShapeSide.left => Rect.fromLTRB(height, 0, size.width, size.height),
+    };
+
+    // At the other two edges, the way along them starts at the end.
+    double along(double fraction) {
+      final way = length * fraction.clamp(0.0, 1.0);
+      final isForward = edge == ShapeSide.top || edge == ShapeSide.right;
+      return isForward ? way : length - way;
     }
 
-    if (side == ShapeSide.top) {
-      nodes.add(DynamicNode(
-          position: Offset(arrowCenterPosition - arrowWidth / 2, top)));
-      nodes.add(DynamicNode(position: Offset(arrowHeadPosition, rect.top)));
-      nodes.add(DynamicNode(
-          position: Offset(arrowCenterPosition + arrowWidth / 2, top)));
-    }
-    nodes.addArc(
-        Rect.fromLTRB(
-            right - 2 * borderRadius, top, right, top + 2 * borderRadius),
-        3 * pi / 2,
-        pi / 2);
+    final center = along(arrowCenterFraction);
+    final room = min(center, length - center);
+    final halfWidth = (arrowWidth / 2).clamp(0.0, room);
+    final maxRadius = min(room - halfWidth, (edge.depthIn(size) - height) / 2);
+    final radius = borderRadius.clamp(0.0, maxRadius);
 
-    if (side == ShapeSide.right) {
-      nodes.add(DynamicNode(
-          position: Offset(right, arrowCenterPosition - arrowWidth / 2)));
-      nodes.add(DynamicNode(position: Offset(rect.right, arrowHeadPosition)));
-      nodes.add(DynamicNode(
-          position: Offset(right, arrowCenterPosition + arrowWidth / 2)));
+    final nodes = <DynamicNode>[];
+    void addArrowAt(ShapeSide side) {
+      if (side != edge) return;
+      nodes
+        ..addPoint(edge.pointIn(size, center - halfWidth, height))
+        ..addPoint(edge.pointIn(size, along(arrowHeadFraction), 0))
+        ..addPoint(edge.pointIn(size, center + halfWidth, height));
     }
-    nodes.addArc(
-        Rect.fromLTRB(
-            right - borderRadius * 2, bottom - borderRadius * 2, right, bottom),
-        0,
-        pi / 2);
 
-    if (side == ShapeSide.bottom) {
-      nodes.add(DynamicNode(
-          position: Offset(arrowCenterPosition + arrowWidth / 2, bottom)));
-      nodes.add(DynamicNode(position: Offset(arrowHeadPosition, rect.bottom)));
-      nodes.add(DynamicNode(
-          position: Offset(arrowCenterPosition - arrowWidth / 2, bottom)));
-    }
-    nodes.addArc(
-        Rect.fromLTRB(
-            left, bottom - borderRadius * 2, left + borderRadius * 2, bottom),
+    void addCorner(double x, double y, double startAngle) => nodes.addArc(
+        Rect.fromCircle(center: Offset(x, y), radius: radius),
+        startAngle,
         pi / 2,
-        pi / 2);
+        splitTimes: 1);
 
-    if (side == ShapeSide.left) {
-      nodes.add(DynamicNode(
-          position: Offset(left, arrowCenterPosition + arrowWidth / 2)));
-      nodes.add(DynamicNode(position: Offset(rect.left, arrowHeadPosition)));
-      nodes.add(DynamicNode(
-          position: Offset(left, arrowCenterPosition - arrowWidth / 2)));
-    }
-    nodes.addArc(
-        Rect.fromLTRB(
-            left, top, left + borderRadius * 2, top + borderRadius * 2),
-        pi,
-        pi / 2);
-
-    return DynamicPath(nodes: nodes, size: size);
+    addArrowAt(ShapeSide.top);
+    addCorner(right - radius, top + radius, -pi / 2);
+    addArrowAt(ShapeSide.right);
+    addCorner(right - radius, bottom - radius, 0);
+    addArrowAt(ShapeSide.bottom);
+    addCorner(left + radius, bottom - radius, pi / 2);
+    addArrowAt(ShapeSide.left);
+    addCorner(left + radius, top + radius, pi);
+    return DynamicPath(size: size, nodes: nodes);
   }
 
   @override
-  bool operator ==(Object other) {
-    if (identical(this, other)) return true;
-    if (other.runtimeType != runtimeType) return false;
-    return other is BubbleShapeBorder &&
-        other.border == border &&
-        other.side == side &&
-        other.borderRadius == borderRadius &&
-        other.arrowHeight == arrowHeight &&
-        other.arrowWidth == arrowWidth &&
-        other.arrowCenterPosition == arrowCenterPosition &&
-        other.arrowHeadPosition == arrowHeadPosition;
-  }
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is BubbleShapeBorder &&
+          other.side == side &&
+          other.edge == edge &&
+          other.borderRadius == borderRadius &&
+          other.arrowHeight == arrowHeight &&
+          other.arrowWidth == arrowWidth &&
+          other.arrowCenterFraction == arrowCenterFraction &&
+          other.arrowHeadFraction == arrowHeadFraction;
 
   @override
-  int get hashCode => Object.hash(border, side, borderRadius, arrowHeight,
-      arrowWidth, arrowCenterPosition, arrowHeadPosition);
+  int get hashCode => Object.hash(side, edge, borderRadius, arrowHeight,
+      arrowWidth, arrowCenterFraction, arrowHeadFraction);
 }

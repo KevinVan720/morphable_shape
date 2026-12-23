@@ -4,8 +4,10 @@ library;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:morphable_shape/morphable_shape.dart';
+import 'package:morphable_shape/src/morph/morph_outlines.dart';
 
 import 'picture_utils.dart';
+import 'preset_shapes.dart';
 import 'test_utils.dart';
 
 /// A filled shape with its border.
@@ -40,10 +42,11 @@ void _paintFrame(Canvas canvas, Rect rect) => canvas.drawPath(
       ..strokeWidth = 4);
 
 void main() {
-  final presets = {
-    for (final group in presetShapeMap.values) ...group,
-  };
+  final presets = presetShapes(const Size(100, 80));
   final samples = sampleShapes();
+
+  // A morph that was already drawn in another size looks a little different.
+  setUp(MorphOutlines.clearCache);
 
   test('all presets', () async {
     await expectPicture('presets', {
@@ -96,7 +99,6 @@ void main() {
   });
 
   test('many more morphs, halfway', () async {
-    final names = presets.keys.toList();
     for (final (picture, size, closeCalls) in const [
       (
         'morphs_halfway',
@@ -129,6 +131,8 @@ void main() {
         ],
       ),
     ]) {
+      final presets = presetShapes(size);
+      final names = presets.keys.toList();
       await expectPicture(
         picture,
         {
@@ -144,6 +148,42 @@ void main() {
         size: size,
       );
     }
+  });
+
+  test('borders with every alignment', () async {
+    const translucent = Color(0xB07700AA);
+    const line = LinearGradient(colors: [Color(0xFFFF0000), Color(0xFF0000FF)]);
+    const part = DynamicBorderSide(
+        color: translucent, width: 10, beginFraction: 0.12, endFraction: 0.7);
+    final shapes = <String, MorphableShapeBorder>{
+      'star': const StarShapeBorder(corners: 5),
+      'box': const RectangleShapeBorder(
+          borderRadius: BorderRadius.only(topLeft: Radius.circular(30))),
+    };
+    await expectPicture('borders', {
+      for (final MapEntry(key: name, value: shape) in shapes.entries)
+        for (final align in const [-1.0, -0.5, 0.0, 0.5, 1.0])
+          for (final (kind, side) in [
+            ('a color', const BorderSide(color: translucent, width: 10)),
+            ('a gradient', const DynamicBorderSide(width: 10, gradient: line)),
+            (
+              'round corners',
+              const DynamicBorderSide(
+                  color: translucent, width: 10, strokeJoin: StrokeJoin.round)
+            ),
+            ('a part', part),
+            (
+              'a part with square ends',
+              part.copyWith(strokeCap: StrokeCap.square)
+            ),
+            (
+              'a part with round ends',
+              part.copyWith(strokeCap: StrokeCap.round, gradient: line)
+            ),
+          ])
+            '$name, $kind, $align':
+                _shape(shape.copyWith(side: side.copyWith(strokeAlign: align))),
+    });
   });
 
   test('morphs of borders', () async {

@@ -1,11 +1,25 @@
-import 'package:morphable_shape/src/common_includes.dart';
+import 'package:flutter/animation.dart';
+import 'package:morphable_shape/src/morphable_shape_border.dart';
+import 'package:morphable_shape/src/shape_borders/morph.dart';
+import 'package:morphable_shape/src/shape_borders/rectangle.dart';
 
 /// How to morph between two shapes.
 @Deprecated('There is only one way to morph now, so this can be left out.')
-enum MorphMethod { auto, weighted, unweighted }
+enum MorphMethod {
+  /// This is what happens now, whatever the method is.
+  auto,
 
-/// Morphs between two shapes. If one of them is null, it is a rectangle.
+  /// The same as [auto].
+  weighted,
+
+  /// The same as [auto].
+  unweighted,
+}
+
+/// Morphs between two shapes, for your own animations. If one of them is null, it
+/// is a rectangle.
 class MorphableShapeBorderTween extends Tween<MorphableShapeBorder?> {
+  /// Creates a tween from the shape [begin] to the shape [end].
   MorphableShapeBorderTween({
     super.begin,
     super.end,

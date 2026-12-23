@@ -94,8 +94,7 @@ void main() {
                 decoration: const ShapeDecoration(
                   color: blue,
                   shape: RoundedRectangleShapeBorder(
-                    borderRadius: DynamicBorderRadius.all(
-                        DynamicRadius.circular(Length(100))),
+                    borderRadius: BorderRadius.all(Radius.circular(100)),
                     borderSides:
                         RectangleBorderSides.all(DynamicBorderSide.none),
                   ),
@@ -108,8 +107,7 @@ void main() {
                   decoration: const ShapeDecoration(
                     color: blue,
                     shape: RoundedRectangleShapeBorder(
-                      borderRadius: DynamicBorderRadius.all(
-                          DynamicRadius.circular(Length(100))),
+                      borderRadius: BorderRadius.all(Radius.circular(100)),
                       borderSides:
                           RectangleBorderSides.all(DynamicBorderSide.none),
                     ),
@@ -126,8 +124,7 @@ void main() {
     test('the border is painted where the box is', () {
       const decoration = ShapeDecoration(
         shape: RoundedRectangleShapeBorder(
-          borderRadius:
-              DynamicBorderRadius.all(DynamicRadius.circular(Length(20))),
+          borderRadius: BorderRadius.all(Radius.circular(20)),
           borderSides: RectangleBorderSides.only(
             top: DynamicBorderSide(width: 10, color: red),
             right: DynamicBorderSide(width: 10, color: green),
@@ -164,7 +161,7 @@ void main() {
   });
 
   group('an updated widget looks like a new one:', () {
-    const star = StarShapeBorder(corners: 5, border: solidBorder);
+    const star = StarShapeBorder(corners: 5, side: solidBorder);
     const decoration = BoxDecoration(color: green);
     const widget = DecoratedShadowedShape(
       shape: star,
@@ -185,7 +182,7 @@ void main() {
         'its shape',
         widget,
         DecoratedShadowedShape(
-          shape: CircleShapeBorder(border: solidBorder),
+          shape: CircleShapeBorder(side: solidBorder),
           shadows: shadows,
           insetShadows: insetShadows,
           decoration: decoration,
@@ -196,7 +193,7 @@ void main() {
         'its border',
         widget,
         DecoratedShadowedShape(
-          shape: StarShapeBorder(corners: 5, border: gradientBorder),
+          shape: StarShapeBorder(corners: 5, side: gradientBorder),
           shadows: shadows,
           insetShadows: insetShadows,
           decoration: decoration,
@@ -432,15 +429,6 @@ void main() {
         ),
       ));
       expect(tester.takeException(), isNull);
-    });
-  });
-
-  group('CustomShapeBorderClipper', () {
-    test('clips to the outer path', () {
-      const clipper = CustomShapeBorderClipper(shape: CircleShapeBorder());
-      final clip = clipper.getClip(const Size(50, 50));
-      expect(clip.getBounds(), rectCloseTo(const Rect.fromLTWH(0, 0, 50, 50)));
-      expect(clipper.shouldReclip(clipper), isTrue);
     });
   });
 }

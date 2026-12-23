@@ -81,11 +81,8 @@ class Matcher {
       final qAxis = pAxis == null ? null : _axis(q, vertical: vertical);
       if (pAxis == null || qAxis == null) continue;
       if (parts == 1) {
-        final place = p.at(pAxis);
-        final isNear = (place - q.at(qAxis)).distance <=
-            (place - q.at(qAxis + 0.5)).distance + 1e-6;
         _pStart = pAxis;
-        _qStart = isNear ? qAxis : qAxis + 0.5;
+        _qStart = qAxis;
       }
       parts *= 2;
     }
@@ -105,7 +102,11 @@ class Matcher {
   }
 
   /// The share at which the outline crosses its axis, if it is a mirror image of
-  /// itself. It crosses the axis again half a turn later.
+  /// itself.
+  ///
+  /// It crosses the axis again half a turn later. This is the place where it
+  /// goes to the right, or down. As both outlines run the same way around, that
+  /// is the same end of both of them.
   double? _axis(Ruler ruler, {required bool vertical}) {
     const n = 2 * _count;
     final center = vertical ? size.width / 2 : size.height / 2;
@@ -136,7 +137,7 @@ class Matcher {
           final middle = (low + high) / 2;
           side(middle) * from > 0 ? low = middle : high = middle;
         }
-        if (isMirrored(high)) return high % 1.0;
+        if (isMirrored(high)) return (to > from ? high : high + 0.5) % 1.0;
       }
       from = to;
     }

@@ -1,21 +1,34 @@
-import 'package:morphable_shape/src/common_includes.dart';
+import 'dart:math';
+
+import 'package:flutter/painting.dart';
+import 'package:morphable_shape/src/dynamic_path/dynamic_path.dart';
 import 'package:morphable_shape/src/morph/frozen_shape.dart';
 import 'package:morphable_shape/src/morph/shape_outline.dart';
+import 'package:morphable_shape/src/morphable_shape_border.dart';
+import 'package:morphable_shape/src/ui_data_classes/dynamic_border_side.dart';
+import 'package:morphable_shape/src/utils/scaled_side.dart';
 
 /// A shape on the way from [begin] to [end].
 ///
-/// There is usually no need to create one: [MorphableShapeBorderTween] and
+/// There is usually no need to create one: a `MorphableShapeBorderTween` and
 /// [ShapeBorder.lerp] do, and with it all of Flutter's widgets that animate their
 /// shape.
 ///
 /// If a shape has several outlines, for example because it has a hole, the
 /// longest one turns into the other shape. The rest shrinks into its middle.
+///
+/// If the size of the box changes on the way, the same places of both shapes keep
+/// belonging together, so that nothing jumps. That is why a morph can look a
+/// little different if the same shapes have just morphed in another size.
 class MorphShapeBorder extends MorphableShapeBorder {
+  /// Creates the shape at [t].
   const MorphShapeBorder({
     required this.begin,
     required this.end,
     required this.t,
-  });
+  }) : _ownSide = null;
+
+  const MorphShapeBorder._(this.begin, this.end, this.t, this._ownSide);
 
   /// The shape at a [t] of 0. This can also be one of Flutter's shapes.
   final ShapeBorder begin;
@@ -27,6 +40,20 @@ class MorphShapeBorder extends MorphableShapeBorder {
   /// that overshoot.
   final double t;
 
+  /// What takes the place of the borders of both shapes.
+  final BorderSide? _ownSide;
+
+  /// The border on the way from the one of [begin] to the one of [end].
+  @override
+  BorderSide get side =>
+      _ownSide ?? DynamicBorderSide.lerp(_sideOf(begin), _sideOf(end), t);
+
+  static BorderSide _sideOf(ShapeBorder shape) => switch (shape) {
+        OutlinedBorder(:final side) || FrozenShape(:final side) => side,
+        BoxBorder(isUniform: true, :final top) => top,
+        _ => BorderSide.none,
+      };
+
   /// Like [ShapeBorder.lerp], but it can also morph between two shapes that are
   /// not from this package.
   ///
@@ -37,16 +64,17 @@ class MorphShapeBorder extends MorphableShapeBorder {
     if (t == 1) return end;
     if (begin is MorphShapeBorder) {
       final to = begin._shareOf(end);
-      if (to != null) return begin._at(begin.t + (to - begin.t) * t);
+      if (to != null) return begin._lerpTo(end, to, t);
     }
     if (end is MorphShapeBorder) {
       final from = end._shareOf(begin);
-      if (from != null) return end._at(from + (end.t - from) * t);
+      if (from != null) return end._lerpTo(begin, from, 1 - t);
     }
     return MorphShapeBorder(begin: _limit(begin), end: _limit(end), t: t);
   }
 
-  /// Where on the way of this morph a [shape] is, or null if it isn't.
+  /// Where on the way of this morph a [shape] is, or null if it isn't. It can
+  /// have another border.
   double? _shareOf(ShapeBorder shape) {
     if (shape == begin) return 0;
     if (shape == end) return 1;
@@ -56,8 +84,18 @@ class MorphShapeBorder extends MorphableShapeBorder {
     return null;
   }
 
-  MorphShapeBorder _at(double t) =>
-      MorphShapeBorder(begin: begin, end: end, t: t);
+  /// The morph on the way from this one to a [shape] that is at a [share] of the
+  /// same morph.
+  MorphShapeBorder _lerpTo(ShapeBorder shape, double share, double t) {
+    final hasOwnSide =
+        _ownSide != null || shape is MorphShapeBorder && shape._ownSide != null;
+    return MorphShapeBorder._(
+      begin,
+      end,
+      this.t + (share - this.t) * t,
+      hasOwnSide ? DynamicBorderSide.lerp(side, _sideOf(shape), t) : null,
+    );
+  }
 
   /// How many times a morph can be interrupted by another one before it is
   /// replaced by what it looks like.
@@ -76,39 +114,27 @@ class MorphShapeBorder extends MorphableShapeBorder {
   @override
   Map<String, dynamic> toJson() => {};
 
+  /// The same shape with another border, which stays when the morph goes on.
   @override
-  MorphableShapeBorder copyWith() => this;
+  MorphShapeBorder copyWith({BorderSide? side}) =>
+      side == null ? this : MorphShapeBorder._(begin, end, t, side);
 
   @override
-  bool isSameMorphGeometry(MorphableShapeBorder shape) => false;
+  MorphShapeBorder scale(double t) => MorphShapeBorder._(
+      begin.scale(t), end.scale(t), this.t, _ownSide?.scaled(t));
 
   @override
-  EdgeInsetsGeometry get dimensions =>
-      EdgeInsetsGeometry.lerp(begin.dimensions, end.dimensions, t)!
+  EdgeInsetsGeometry get dimensions => _ownSide != null
+      ? super.dimensions
+      : EdgeInsetsGeometry.lerp(begin.dimensions, end.dimensions, t)!
           .clamp(EdgeInsets.zero, EdgeInsetsGeometry.infinity);
 
   @override
-  DynamicPath generateOuterDynamicPath(Rect rect) =>
-      ShapeOutline.of(this, rect.size, TextDirection.ltr)
+  DynamicPath generateOuterDynamicPath(Rect rect,
+          {TextDirection? textDirection}) =>
+      ShapeOutline.of(this, rect.size, textDirection)
           .outer
           .toDynamicPath(rect.size);
-
-  @override
-  DynamicPath generateInnerDynamicPath(Rect rect) {
-    final outline = ShapeOutline.of(this, rect.size, TextDirection.ltr);
-    return (outline.inner ?? outline.outer).toDynamicPath(rect.size);
-  }
-
-  @override
-  Path getInnerPath(Rect rect, {TextDirection? textDirection}) {
-    final outline = ShapeOutline.of(this, rect.size, textDirection);
-    return outline.inner?.toPath(rect.topLeft) ?? outline.toPath(rect.topLeft);
-  }
-
-  @override
-  void paint(Canvas canvas, Rect rect, {TextDirection? textDirection}) =>
-      ShapeOutline.of(this, rect.size, textDirection)
-          .paintBorder(canvas, rect, textDirection: textDirection);
 
   @override
   bool operator ==(Object other) =>
@@ -116,11 +142,15 @@ class MorphShapeBorder extends MorphableShapeBorder {
       other is MorphShapeBorder &&
           other.begin == begin &&
           other.end == end &&
-          other.t == t;
+          other.t == t &&
+          other._ownSide == _ownSide;
 
   @override
-  int get hashCode => Object.hash(begin, end, t);
+  int get hashCode => Object.hash(begin, end, t, _ownSide);
 
   @override
   String toString() => 'MorphShapeBorder($begin, $end, $t)';
 }
+
+/// What takes the place of the borders of both shapes of a [morph], if anything.
+BorderSide? ownSideOf(MorphShapeBorder morph) => morph._ownSide;

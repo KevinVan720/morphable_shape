@@ -1,10 +1,40 @@
 ## [3.0.0] - Unreleased
 
+Sizes are plain numbers, shapes fit into all widgets of Flutter, and morphs are
+smoother. What you have written in pixels still compiles. The README tells you
+[how to move from version 2](https://github.com/KevinVan720/morphable_shape#moving-from-version-2).
+
+```dart
+// Version 2
+RectangleShapeBorder(
+  borderRadius: DynamicBorderRadius.all(DynamicRadius.circular(12.toPXLength)),
+  border: const DynamicBorderSide(width: 2),
+)
+BubbleShapeBorder(side: ShapeSide.left, arrowCenterPosition: 25.toPercentLength)
+StarShapeBorder(corners: 5, inset: 40.toPercentLength)
+
+// Version 3
+RectangleShapeBorder(
+  borderRadius: BorderRadius.circular(12),
+  side: const DynamicBorderSide(width: 2),
+)
+const BubbleShapeBorder(edge: ShapeSide.left, arrowCenterFraction: 0.25)
+const StarShapeBorder(corners: 5, insetFraction: 0.4)
+```
+
+**Shapes in the widgets of Flutter**
+
+- Every shape is an `OutlinedBorder`. So it fits into buttons, chips, checkboxes, menus and everything else that takes a shape, and gets the border that these widgets give it.
+- Shapes morph in the widgets of Flutter, such as `AnimatedContainer`, `Card`, `Material` and buttons. They used to snap to the new shape.
+- Every shape can morph from and to those of Flutter, such as `StadiumBorder`. `MorphShapeBorder.lerp` also morphs between two shapes of Flutter.
+- `side` takes any `BorderSide`, also with a `strokeAlign`.
+- `borderRadius` also takes a `BorderRadiusDirectional`, and shapes follow the text direction.
+- `scale` works. It used to return the same shape.
+- `shadows` and `insetShadows` take every `BoxShadow`, and `DecoratedShadowedShape` takes every `ShapeBorder`.
+
 **Morphing**
 
 - What belongs together in two shapes is now calculated instead of tried out at random. The way back looks like the way there, outlines hardly ever cross themselves, and what is symmetric almost always stays symmetric.
-- Shapes morph in the widgets of Flutter, such as `AnimatedContainer`, `Card` and `Material`. They used to snap to the new shape.
-- Every shape can morph from and to those of Flutter, such as `StadiumBorder`. `MorphShapeBorder.lerp` also morphs between two shapes of Flutter.
 - Shapes that an app has written itself morph as well, also if they have holes or several parts. A border that only its shape can draw, such as that of a `LinearBorder`, fades out or in.
 - An animation that is interrupted goes on from what you see.
 - A morph doesn't jump if its size changes at the same time.
@@ -16,14 +46,21 @@
 - `RoundedRectangleShapeBorder`: no more black wedges in the round corners between a side with a border and one without.
 - `StarShapeBorder`: the same number of nodes on every platform. Rounding errors could remove some of them.
 - `DecoratedShadowedShape`: an inner shadow with a `spreadRadius` is as wide at the top and on the left as on the other sides. It used to be missing there.
-- `DecoratedShadowedShape`: the border follows if only the text direction changes.
+- `DecoratedShadowedShape`: the border follows if only the text direction changes, and the child keeps its state if a decoration comes or goes.
+- `AnimatedDecoratedShadowedShape`: shadows, shapes and decorations that are removed fade out instead of vanishing.
+- Reading JSON with values of a wrong type uses the default values. It used to throw.
 
 **Breaking**
 
-- There is only one way to morph, so `MorphMethod` and every `method` have no effect. They are deprecated, just leave them out.
-- `MorphShapeBorder` is made of `begin`, `end` and `t`.
-- `FilledBorderShapeBorder`: `segmentSides` replaces `borderFillColors` and `borderFillGradients`.
-- Removed `DynamicPathMorph`, `MorphShapeData`, `MorphableShapeBorderTween.data`, `generateBorderPaths` and `lerpGradient` of `MorphShapeBorder`, `lcm`, `gcd` and `rotateList`.
+- No more `dimension`: sizes in pixels are plain numbers, and there are no percentages, screen units, `min`, `max` and `clamp`. Calculate them where you know the size.
+- What goes from 0 to 1 has a name that ends in `Fraction`: `insetFraction`, `arrowHeightFraction`, `tailWidthFraction`, `arrowCenterFraction`, `arrowHeadFraction`, `beginFraction`, `endFraction` and `shiftFraction`.
+- `side` is the border. The direction of a bubble, an arrow, an arc or a trapezoid is its `edge`.
+- Borders are inside of the shape, like those of Flutter. With `strokeAlign: BorderSide.strokeAlignCenter` they are half outside, as before.
+- The points of a `TriangleShapeBorder` are an `Alignment` instead of a `DynamicOffset`.
+- The arrow of a `BubbleShapeBorder` is 12 pixels high and 20 wide unless you change it. It used to grow with the bubble.
+- A shape of your own no longer has a `generateInnerDynamicPath`, and `generateOuterDynamicPath` gets the text direction. `OutlinedShapeBorder` and `FilledBorderShapeBorder` are gone, extend `MorphableShapeBorder`.
+- `MorphShapeBorder` is made of `begin`, `end` and `t`. There is only one way to morph, so `MorphMethod` and every `method` have no effect.
+- Removed `presetShapeMap` and the other presets, and everything that was only meant for this package: `DynamicPathMorph`, `MorphShapeData`, `BorderPaths`, the clippers, the functions that parse a part of a shape, and the extensions and functions for numbers, offsets and arcs.
 
 ## [2.0.1] - 10.16.2026
 

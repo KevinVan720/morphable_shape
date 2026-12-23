@@ -3,7 +3,9 @@ import 'dart:math';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:morphable_shape/morphable_shape.dart';
+import 'package:morphable_shape/src/utils/geometry.dart';
 
+import 'outline_utils.dart';
 import 'test_utils.dart';
 
 DynamicPath square({double size = 100}) =>
@@ -48,6 +50,51 @@ void main() {
       ]);
       expect(path.nodes.length, greaterThan(2));
       expectNodesWithin(path, const Rect.fromLTWH(0, 0, 100, 100));
+    });
+
+    test('looks the same after a curve has been split', () {
+      const size = Size(100, 100);
+      // Its control points are above the box, but the curve isn't.
+      final curve = Path()
+        ..moveTo(0, 50)
+        ..cubicTo(20, -10, 70, -5, 100, 60)
+        ..close();
+      final path = DynamicPath(size: size, nodes: [
+        DynamicNode(position: const Offset(0, 50), next: const Offset(20, -10)),
+        DynamicNode(
+            position: const Offset(100, 60), prev: const Offset(70, -5)),
+      ]);
+      expect(path.nodes.length, greaterThan(2));
+      expectSamePath(path.getPath(size), curve);
+    });
+
+    test('splits the curve before a node if that is out of bounds', () {
+      final path = DynamicPath(size: const Size(100, 100), nodes: [
+        DynamicNode(position: const Offset(0, 100)),
+        DynamicNode(
+            position: const Offset(100, 50), prev: const Offset(100, -60)),
+        DynamicNode(position: const Offset(100, 100)),
+      ]);
+      expectNodesWithin(path, const Rect.fromLTWH(0, 0, 100, 100));
+      // Only this curve has more nodes now, and it is still in its place.
+      expect(path.nodes.first.position, const Offset(0, 100));
+      expect(path.nodes.last.position, const Offset(100, 100));
+      expect(path.nodes[path.nodes.length - 2].position, const Offset(100, 50));
+      expect(path.nodes.length, greaterThan(3));
+      final middle = path.nodes[1].position;
+      expect(middle.dy, inInclusiveRange(20, 60));
+      expect(middle.dx, inInclusiveRange(30, 70));
+    });
+
+    test('does not split a curve because of a rounding error', () {
+      DynamicPath withControlAt(double x) =>
+          DynamicPath(size: const Size(100, 100), nodes: [
+            DynamicNode(position: const Offset(100, 0), next: Offset(x, 5)),
+            DynamicNode(position: const Offset(0, 100)),
+          ]);
+      expect(withControlAt(100.05).nodes, hasLength(2));
+      expect(withControlAt(100.05).nodes.first.next, const Offset(100, 5));
+      expect(withControlAt(101).nodes.length, greaterThan(2));
     });
 
     test('does not change paths that are already within bounds', () {
@@ -129,11 +176,32 @@ void main() {
           const [Offset(0, 0), Offset(100, 0)]);
       expect(path.getNextPathControlPointsAt(1).length, 4);
       expect(path.getNextPathControlPointsAt(2).length, 2);
-      final node = path.getNodeWithControlPoints(0);
-      expect(node.prev, isNotNull);
-      expect(node.next, const Offset(100 / 3, 0));
-      expect(path.getPathLengthAt(0), 100);
-      expect(path.getPathLengthAt(1), greaterThan(100));
+    });
+
+    test('control points of a straight line are a third of the way along', () {
+      final path = square(size: 90);
+      void expectControls(int index, Offset prev, Offset next) {
+        final node = path.getNodeWithControlPoints(index);
+        expect(node.position, path.nodes[index].position);
+        expect(node.prev, prev);
+        expect(node.next, next);
+      }
+
+      expectControls(0, const Offset(0, 30), const Offset(30, 0));
+      expectControls(1, const Offset(60, 0), const Offset(90, 30));
+      expectControls(3, const Offset(30, 90), const Offset(0, 60));
+
+      // The same if only the other end of the line has one.
+      path.moveNodeControlTo(1, false, const Offset(50, 40));
+      expect(path.getNextPathControlPointsAt(1), const [
+        Offset(90, 0), Offset(50, 40), Offset(90, 60), Offset(90, 90), //
+      ]);
+      path.moveNodeControlTo(0, true, const Offset(20, 50));
+      expect(path.getNextPathControlPointsAt(3), const [
+        Offset(0, 90), Offset(0, 60), Offset(20, 50), Offset(0, 0), //
+      ]);
+      // It has those that it was given.
+      expectControls(1, const Offset(60, 0), const Offset(50, 40));
     });
 
     test('splitCubicAt', () {
@@ -148,21 +216,61 @@ void main() {
       expect(split.first, points.first);
       expect(split.last, points.last);
       expect(split[3], const Offset(5, 7.5));
-      expect(DynamicPath.estimateCubicLength(points),
-          closeTo(20, 1e-9)); // (10 + 10 + 10 + 10) / 2
     });
 
-    test('removeOverlappingNodes merges points that are on top of each other',
-        () {
+    test('joins nodes that are in the same place', () {
       final path = DynamicPath(size: const Size(100, 100), nodes: [
-        DynamicNode(position: Offset.zero),
-        DynamicNode(position: const Offset(0.01, 0)),
-        DynamicNode(position: const Offset(100, 0)),
+        DynamicNode(position: Offset.zero, next: const Offset(10, 5)),
+        DynamicNode(
+            position: const Offset(50, 0),
+            prev: const Offset(40, 5),
+            next: const Offset(51, 0)),
+        DynamicNode(position: const Offset(50.05, 0)),
+        DynamicNode(
+            position: const Offset(50, 0.05),
+            prev: const Offset(50, 1),
+            next: const Offset(70, 10)),
+        // This one is not close enough.
+        DynamicNode(position: const Offset(50.2, 0)),
         DynamicNode(position: const Offset(100, 100)),
-        DynamicNode(position: const Offset(0, 0.02)),
-      ]);
-      path.removeOverlappingNodes();
-      expect(path.nodes.length, 3);
+        // The first node comes after the last one.
+        DynamicNode(position: const Offset(0, 0.05), prev: const Offset(0, 50)),
+        DynamicNode(position: const Offset(0.05, 0), next: const Offset(9, 9)),
+      ])
+        ..removeOverlappingNodes();
+      expect(
+          path.nodes.map((node) => (node.position, node.prev, node.next)),
+          const [
+            (Offset.zero, Offset(0, 50), Offset(10, 5)),
+            (Offset(50, 0), Offset(40, 5), Offset(70, 10)),
+            (Offset(50.2, 0), null, null),
+            (Offset(100, 100), null, null),
+          ]);
+    });
+
+    test('joins all nodes if all of them are in the same place', () {
+      final path = DynamicPath(size: const Size(100, 100), nodes: [
+        for (int i = 0; i < 4; i++) DynamicNode(position: const Offset(7, 8)),
+      ])
+        ..removeOverlappingNodes();
+      expect(path.nodes.single.position, const Offset(7, 8));
+      path
+        ..nodes = []
+        ..removeOverlappingNodes();
+      expect(path.nodes, isEmpty);
+    });
+
+    test('a copy can be changed on its own', () {
+      final path = samplePath();
+      final json = path.toJson();
+      final copy = path.copy();
+      expect(copy.toJson(), json);
+      copy
+        ..moveNodeTo(1, const Offset(90, 10))
+        ..resize(const Size(10, 10));
+      copy.nodes.removeLast();
+      expect(path.toJson(), json);
+      expect(path.nodes, hasLength(3));
     });
 
     test('json round trip', () {
@@ -172,58 +280,97 @@ void main() {
     });
   });
 
-  group('geometry utilities', () {
-    test('arcToCubicBezier', () {
+  group('geometry', () {
+    test('arcs are cut in half', () {
       const rect = Rect.fromLTWH(0, 0, 100, 100);
-      final quarter = arcToCubicBezier(rect, 0, pi / 2);
-      expect(quarter.length, 8); // split once with the default pi / 4 limit
+      final quarter = arcToCubics(rect, 0, pi / 2);
+      expect(quarter, hasLength(8));
       expect(quarter.first, const Offset(100, 50));
-      expect((quarter.last - const Offset(50, 100)).distance, lessThan(1e-9));
-      expect(arcToCubicBezier(rect, 0, pi / 2, splitTimes: 0).length, 4);
-      expect(arcToCubicBezier(rect, 0, pi / 2, splitTimes: 2).length, 16);
-      final point = getPointOnArc(rect, pi);
-      expect(point.dx, closeTo(0, 1e-9));
-      expect(point.dy, closeTo(50, 1e-9));
-      expect(getDerivativeOnArc(rect, 0), const Offset(-0.0, 50));
+      expect(quarter.last, offsetMoreOrLessEquals(const Offset(50, 100)));
+      expect(quarter[3], quarter[4]);
+      expect(arcToCubics(rect, 0, pi / 2, splitTimes: 0), hasLength(4));
+      expect(arcToCubics(rect, 0, 0, splitTimes: 2), hasLength(16));
+      // They stay on the circle, in both directions.
+      for (final sweep in const [2 * pi, -2 * pi, 0.3]) {
+        final points = arcToCubics(rect, 1, sweep);
+        for (int i = 0; i < points.length; i += 4) {
+          for (final t in const [0.0, 0.3, 0.5, 1.0]) {
+            final point =
+                DynamicPath.splitCubicAt(t, points.sublist(i, i + 4))[3];
+            expect((point - rect.center).distance, closeTo(50, 0.01));
+          }
+        }
+      }
     });
 
     test('triangles', () {
-      expect(getThirdSideLength(3, 4, pi / 2), closeTo(5, 1e-9));
-      expect(getThirdAngle(3, 4, 5), closeTo(pi / 2, 1e-9));
+      expect(thirdSide(3, 4, pi / 2), closeTo(5, 1e-9));
+      expect(angleAcross(5, 3, 4), closeTo(pi / 2, 1e-9));
     });
 
-    test('extensions', () {
-      expect(const Offset(-1, 20).clamp(Offset.zero, const Offset(10, 10)),
-          const Offset(0, 10));
-      expect(const Offset(1.23456, 2.34567).roundWithPrecision(2),
-          const Offset(1.23, 2.35));
-      final rotated = const Offset(1, 0).rotateAround(angle: pi / 2);
-      expect(rotated.dx, closeTo(0, 1e-9));
-      expect(rotated.dy, closeTo(1, 1e-9));
-      expect([1, 2.5, 3].total(), 6.5);
-      expect(['a', 'b'].mapIndexed((e, i) => '$e$i').toList(), ['a0', 'b1']);
-      expect(180.0.toRadian(), closeTo(pi, 1e-12));
-      expect(pi.toDegree(), closeTo(180, 1e-12));
-      expect((1.5 * pi).clampAngleWithin(), closeTo(-0.5 * pi, 1e-12));
-      expect((-1.5 * pi).clampAngleWithin(), closeTo(0.5 * pi, 1e-12));
-      expect(CornerStyle.concave.isConcave, isTrue);
-      expect(CornerStyle.cutout.isConcave, isTrue);
-      expect(CornerStyle.rounded.isConcave, isFalse);
-      expect(ShapeSide.top.isHorizontal, isTrue);
-      expect(ShapeSide.left.isVertical, isTrue);
+    test('points of a box', () {
+      const box = Size(10, 20);
+      expect(const Offset(-1, 25).clampTo(box), const Offset(0, 20));
+      expect(const Offset(3, 4).clampTo(const Size(-1, 0)), Offset.zero);
+      expect(const Offset(1.23456, 2.34567).round(2), const Offset(1.23, 2.35));
+      expect('${const Offset(-0.0001, 1e300).round(3)}'.contains('-'), isFalse);
+      // Clockwise around the box.
+      for (final (edge, length, depth, point) in const [
+        (ShapeSide.top, 10, 20, Offset(3, 1)),
+        (ShapeSide.right, 20, 10, Offset(9, 3)),
+        (ShapeSide.bottom, 10, 20, Offset(7, 19)),
+        (ShapeSide.left, 20, 10, Offset(1, 17)),
+      ]) {
+        expect(edge.lengthIn(box), length);
+        expect(edge.depthIn(box), depth);
+        expect(edge.pointIn(box, 3, 1), point);
+      }
     });
 
-    test('node list builders', () {
-      final nodes = <DynamicNode>[];
-      nodes.cubicTo(Offset.zero, Offset.zero, Offset.zero);
-      expect(nodes, isEmpty);
-      nodes.addArc(const Rect.fromLTWH(0, 0, 10, 10), 0, pi, splitTimes: 1);
-      expect(nodes.length, 3);
-      for (final style in CornerStyle.values) {
-        final corner = <DynamicNode>[DynamicNode(position: Offset.zero)];
-        corner.addStyledCorner(const Offset(50, 50), 10, -pi / 4, pi / 2,
-            style: style, splitTimes: 1);
-        expect(corner.length, greaterThan(1), reason: '$style');
+    test('corners fit into their box', () {
+      const box = Rect.fromLTWH(0, 0, 100, 40);
+      for (final (radius, expected) in const [
+        (Radius.circular(10), Radius.circular(10)),
+        (Radius.circular(50), Radius.circular(20)),
+        (Radius.circular(9999), Radius.circular(20)),
+        (Radius.circular(double.infinity), Radius.circular(20)),
+        (Radius.circular(-5), Radius.zero),
+        (Radius.elliptical(100, 40), Radius.elliptical(50, 20)),
+      ]) {
+        final corners = fitCorners(box, BorderRadius.all(radius));
+        for (final corner in [
+          corners.tlRadius, corners.trRadius, //
+          corners.blRadius, corners.brRadius,
+        ]) {
+          expect(corner.x, closeTo(expected.x, 1e-3), reason: '$radius');
+          expect(corner.y, closeTo(expected.y, 1e-3), reason: '$radius');
+        }
+      }
+    });
+
+    test('all styles of a corner start and end at the same points', () {
+      const center = Offset(50, 50);
+      final start = center + Offset.fromDirection(-pi / 4, 10);
+      final end = center + Offset.fromDirection(pi / 4, 10);
+      // The tip of the corner that is cut off.
+      final tip = center + Offset(10 * sqrt2, 0);
+      for (final (style, middle) in [
+        (CornerStyle.rounded, center + const Offset(10, 0)),
+        (CornerStyle.concave, tip - const Offset(10, 0)),
+        (CornerStyle.straight, (start + end) / 2),
+        (CornerStyle.cutout, center),
+      ]) {
+        final nodes = <DynamicNode>[]
+          ..addCorner(style, center, 10, -pi / 4, pi / 2);
+        expect(nodes, hasLength(3), reason: style.name);
+        for (final (node, position) in [
+          (nodes[0], start),
+          (nodes[1], middle),
+          (nodes[2], end),
+        ]) {
+          expect(node.position, offsetMoreOrLessEquals(position),
+              reason: style.name);
+        }
       }
     });
   });

@@ -1,232 +1,131 @@
-import 'package:morphable_shape/src/common_includes.dart';
+import 'package:flutter/foundation.dart' show listEquals;
+import 'package:flutter/widgets.dart';
+import 'package:morphable_shape/src/shape_borders/rectangle.dart';
+import 'package:morphable_shape/src/ui_data_classes/shape_shadow.dart';
 
-///A widget that contains a decoration, shadows, inset shadows and clipped by a shape border
-
-class CustomShapeBorderClipper extends CustomClipper<Path> {
-  const CustomShapeBorderClipper({
-    required this.shape,
-    this.textDirection,
-  });
-
-  /// The shape border whose outer path this clipper clips to.
-  final ShapeBorder shape;
-
-  /// The text direction to use for getting the outer path for [shape].
-  ///
-  /// [ShapeBorder]s can depend on the text direction (e.g having a "dent"
-  /// towards the start of the shape).
-  final TextDirection? textDirection;
-
-  /// Returns the outer path of [shape] as the clip.
-  @override
-  Path getClip(Size size) {
-    return shape.getOuterPath(Offset.zero & size, textDirection: textDirection);
-  }
-
-  @override
-  bool shouldReclip(CustomClipper<Path> oldClipper) {
-    return true;
-  }
-}
-
-class ClipPathShadow extends StatelessWidget {
-  final List<ShapeShadow>? shadows;
-  final CustomClipper<Path> clipper;
-  final Widget? child;
-
-  const ClipPathShadow({
-    super.key,
-    this.shadows,
-    required this.clipper,
-    this.child,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return CustomPaint(
-      painter: shadows != null
-          ? _ClipShapeShadowPainter(
-              clipper: clipper,
-              shadows: shadows,
-            )
-          : null,
-      child: ClipPath(clipper: clipper, child: child),
-    );
-  }
-}
-
-class _ClipShapeShadowPainter extends CustomPainter {
-  final List<ShapeShadow>? shadows;
-  final CustomClipper<Path> clipper;
-
-  _ClipShapeShadowPainter({required this.shadows, required this.clipper});
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    for (final ShapeShadow element in shadows ?? const <ShapeShadow>[]) {
-      Rect rect = Rect.fromLTRB(0, 0, size.width, size.height)
-          .inflate(element.spreadRadius);
-      var paint = element.toPaint()
-        ..shader = element.gradient?.createShader(rect);
-      var clipPath =
-          clipper.getClip(rect.size).shift(element.offset + rect.topLeft);
-      canvas.drawPath(clipPath, paint);
-    }
-  }
-
-  @override
-  bool shouldRepaint(_ClipShapeShadowPainter oldDelegate) {
-    return oldDelegate.clipper != clipper || oldDelegate.shadows != shadows;
-  }
-}
-
-class ClipPathInsetShadow extends StatelessWidget {
-  final List<ShapeShadow>? shadows;
-  final CustomClipper<Path> clipper;
-  final Widget? child;
-  final Decoration? decoration;
-
-  const ClipPathInsetShadow({
-    super.key,
-    this.shadows,
-    required this.clipper,
-    this.child,
-    this.decoration,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    Widget rst = CustomPaint(
-      painter: shadows != null
-          ? _ClipInsetShapeShadowPainter(
-              clipper: clipper,
-              shadows: shadows,
-            )
-          : null,
-      child: child,
-    );
-    return decoration != null
-        ? DecoratedBox(
-            decoration: decoration!,
-            child: rst,
-          )
-        : rst;
-  }
-}
-
-class _ClipInsetShapeShadowPainter extends CustomPainter {
-  final List<ShapeShadow>? shadows;
-  final CustomClipper<Path> clipper;
-
-  _ClipInsetShapeShadowPainter({
-    required this.shadows,
-    required this.clipper,
-  });
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    for (final ShapeShadow element in shadows ?? const <ShapeShadow>[]) {
-      final box = Offset.zero & size;
-      // What the shadow leaves free. A large one leaves nothing.
-      final rect = box.deflate(element.spreadRadius);
-      final outerRect = box.inflate(element.blurRadius);
-
-      final paint = element.toPaint()
-        ..shader = element.gradient?.createShader(rect.isEmpty ? box : rect);
-      final clipPath = rect.isEmpty
-          ? Path()
-          : clipper.getClip(rect.size).shift(element.offset + rect.topLeft);
-      Path outerPath = Path()
-        ..moveTo(outerRect.topLeft.dx, outerRect.topLeft.dy)
-        ..lineTo(outerRect.topRight.dx, outerRect.topRight.dy)
-        ..lineTo(outerRect.bottomRight.dx, outerRect.bottomRight.dy)
-        ..lineTo(outerRect.bottomLeft.dx, outerRect.bottomLeft.dy)
-        ..close();
-
-      Path finalPath = Path.combine(
-        PathOperation.difference,
-        outerPath,
-        clipPath,
-      );
-      canvas.drawPath(finalPath, paint);
-    }
-  }
-
-  @override
-  bool shouldRepaint(_ClipInsetShapeShadowPainter oldDelegate) {
-    return oldDelegate.clipper != clipper || oldDelegate.shadows != shadows;
-  }
-}
-
-///Paints the shape border on top of its child
-class _ShapeBorderPaint extends StatelessWidget {
-  const _ShapeBorderPaint({
-    this.child,
-    this.shape,
-  });
-
-  final Widget? child;
-  final ShapeBorder? shape;
-
-  @override
-  Widget build(BuildContext context) {
-    return CustomPaint(
-      foregroundPainter:
-          _ShapeBorderPainter(shape, Directionality.maybeOf(context)),
-      child: child,
-    );
-  }
-}
-
-class _ShapeBorderPainter extends CustomPainter {
-  _ShapeBorderPainter(this.border, this.textDirection);
-  final ShapeBorder? border;
-  final TextDirection? textDirection;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    border?.paint(canvas, Offset.zero & size, textDirection: textDirection);
-  }
-
-  @override
-  bool shouldRepaint(_ShapeBorderPainter oldDelegate) {
-    return oldDelegate.border != border ||
-        oldDelegate.textDirection != textDirection;
-  }
-}
-
+/// A box with a [shape], which clips its [decoration] and its [child].
+///
+/// Unlike a [ShapeDecoration], it can also have [insetShadows], and all shadows
+/// can have gradients.
 class DecoratedShadowedShape extends StatelessWidget {
-  final ShapeBorder? shape;
-  final List<ShapeShadow>? shadows;
-  final List<ShapeShadow>? insetShadows;
-  final Decoration? decoration;
-  final Widget? child;
+  /// Creates a box with a shape. Without a [shape], it is a rectangle.
+  const DecoratedShadowedShape({
+    super.key,
+    this.shape,
+    this.shadows,
+    this.insetShadows,
+    this.decoration,
+    this.child,
+  });
 
-  const DecoratedShadowedShape(
-      {super.key,
-      this.shape,
-      this.shadows,
-      this.insetShadows,
-      this.decoration,
-      this.child});
+  /// The shape. Its border is drawn on top of the [child].
+  final ShapeBorder? shape;
+
+  /// The shadows behind the shape. A [ShapeShadow] can have a gradient.
+  final List<BoxShadow>? shadows;
+
+  /// The shadows on the inside of the shape, below the [child]. A [ShapeShadow]
+  /// can have a gradient.
+  final List<BoxShadow>? insetShadows;
+
+  /// What is drawn inside of the shape, below the [insetShadows].
+  final Decoration? decoration;
+
+  /// What is inside of the shape.
+  final Widget? child;
 
   @override
   Widget build(BuildContext context) {
-    CustomClipper<Path> clipper = CustomShapeBorderClipper(
-      shape: shape ?? const RectangleShapeBorder(),
-      textDirection: Directionality.maybeOf(context),
-    );
-    return _ShapeBorderPaint(
-      shape: shape,
-      child: ClipPathShadow(
-        clipper: clipper,
-        shadows: shadows,
-        child: ClipPathInsetShadow(
-            decoration: decoration,
-            clipper: clipper,
-            shadows: insetShadows,
-            child: child),
+    final shape = this.shape ?? const RectangleShapeBorder();
+    final textDirection = Directionality.maybeOf(context);
+    return CustomPaint(
+      painter: _ShadowPainter(shape, textDirection, shadows ?? const []),
+      foregroundPainter: _BorderPainter(shape, textDirection),
+      child: ClipPath(
+        clipper: ShapeBorderClipper(shape: shape, textDirection: textDirection),
+        // Nothing here may depend on what there is to draw, or the state of the
+        // child would get lost.
+        child: DecoratedBox(
+          decoration: decoration ?? const BoxDecoration(),
+          child: CustomPaint(
+            painter: _InsetShadowPainter(
+                shape, textDirection, insetShadows ?? const []),
+            child: child,
+          ),
+        ),
       ),
     );
   }
+}
+
+abstract class _ShapePainter extends CustomPainter {
+  const _ShapePainter(this.shape, this.textDirection);
+
+  final ShapeBorder shape;
+  final TextDirection? textDirection;
+
+  Path pathIn(Rect rect) =>
+      shape.getOuterPath(rect, textDirection: textDirection);
+
+  Paint paintOf(BoxShadow shadow, Rect rect) => shadow.toPaint()
+    ..shader = shadow is ShapeShadow
+        ? shadow.gradient?.createShader(rect, textDirection: textDirection)
+        : null;
+
+  @override
+  bool shouldRepaint(_ShapePainter oldDelegate) =>
+      oldDelegate.shape != shape || oldDelegate.textDirection != textDirection;
+}
+
+class _BorderPainter extends _ShapePainter {
+  const _BorderPainter(super.shape, super.textDirection);
+
+  @override
+  void paint(Canvas canvas, Size size) =>
+      shape.paint(canvas, Offset.zero & size, textDirection: textDirection);
+}
+
+class _ShadowPainter extends _ShapePainter {
+  const _ShadowPainter(super.shape, super.textDirection, this.shadows);
+
+  final List<BoxShadow> shadows;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    for (final shadow in shadows) {
+      final rect = (Offset.zero & size).inflate(shadow.spreadRadius);
+      canvas.drawPath(pathIn(rect).shift(shadow.offset), paintOf(shadow, rect));
+    }
+  }
+
+  @override
+  bool shouldRepaint(_ShadowPainter oldDelegate) =>
+      super.shouldRepaint(oldDelegate) ||
+      !listEquals(oldDelegate.shadows, shadows);
+}
+
+class _InsetShadowPainter extends _ShapePainter {
+  const _InsetShadowPainter(super.shape, super.textDirection, this.shadows);
+
+  final List<BoxShadow> shadows;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final box = Offset.zero & size;
+    for (final shadow in shadows) {
+      // What the shadow leaves free. A large one leaves nothing.
+      final rect = box.deflate(shadow.spreadRadius);
+      final hole = rect.isEmpty ? Path() : pathIn(rect).shift(shadow.offset);
+      canvas.drawPath(
+        Path.combine(PathOperation.difference,
+            Path()..addRect(box.inflate(shadow.blurRadius)), hole),
+        paintOf(shadow, rect.isEmpty ? box : rect),
+      );
+    }
+  }
+
+  @override
+  bool shouldRepaint(_InsetShadowPainter oldDelegate) =>
+      super.shouldRepaint(oldDelegate) ||
+      !listEquals(oldDelegate.shadows, shadows);
 }

@@ -64,15 +64,16 @@ void main() {
           final rect = Offset.zero & size;
           for (final t in const [0.0, 0.25, 0.5, 1.0]) {
             final shape = tween.lerp(t)!;
-            final outer = shape.generateOuterDynamicPath(rect);
-            final inner = shape.generateInnerDynamicPath(rect);
-            expect(outer.nodes.length, inner.nodes.length);
-            expectNodesWithin(outer, rect, tolerance: 0.5);
-            expectNodesWithin(inner, rect, tolerance: 0.5);
-
+            expectNodesWithin(shape.generateOuterDynamicPath(rect), rect,
+                tolerance: 0.5);
             final bounds = boundsOf(shape, rect);
-            expect(rect.inflate(0.5).contains(bounds.topLeft), isTrue);
-            expect(rect.inflate(0.5).contains(bounds.bottomRight), isTrue);
+            for (final bounds in [
+              bounds,
+              shape.getInnerPath(rect).getBounds(),
+            ]) {
+              expect(rect.inflate(0.5).contains(bounds.topLeft), isTrue);
+              expect(rect.inflate(0.5).contains(bounds.bottomRight), isTrue);
+            }
 
             paintShape(shape, rect);
             paintShape(shape, rect.shift(const Offset(31, 17)));
@@ -105,7 +106,7 @@ void main() {
 
     test('lerps the dimensions', () {
       final tween = MorphableShapeBorderTween(
-        begin: const CircleShapeBorder(border: DynamicBorderSide(width: 10)),
+        begin: const CircleShapeBorder(side: DynamicBorderSide(width: 10)),
         end: const RoundedRectangleShapeBorder(
             borderSides:
                 RectangleBorderSides.only(top: DynamicBorderSide(width: 20))),
@@ -158,16 +159,25 @@ void main() {
       paintShape(shape, rect);
     });
 
-    test('is not serializable and does not copy', () {
-      final shape = MorphableShapeBorderTween(
-              begin: const RectangleShapeBorder(),
-              end: const CircleShapeBorder())
-          .lerp(0.5)!;
+    test('can not be saved', () {
+      const shape = MorphShapeBorder(
+          begin: RectangleShapeBorder(), end: CircleShapeBorder(), t: 0.5);
       expect(shape.toJson(), isEmpty);
       expect(parseMorphableShapeBorder(shape.toJson()), isNull);
-      expect(shape.copyWith(), same(shape));
-      expect(shape.scale(2), same(shape));
-      expect(shape.isSameMorphGeometry(shape), isFalse);
+    });
+
+    test('can be scaled', () {
+      const begin = RoundedRectangleShapeBorder(
+          borderRadius: BorderRadius.all(Radius.circular(20)),
+          borderSides: RectangleBorderSides.only(top: solidBorder));
+      const end = StadiumBorder(side: BorderSide(width: 2));
+      const shape = MorphShapeBorder(begin: begin, end: end, t: 0.5);
+      expect(
+          shape.scale(0.5),
+          MorphShapeBorder(
+              begin: begin.scale(0.5), end: end.scale(0.5), t: 0.5));
+      expect(shape.copyWith(side: solidBorder).scale(0.5).side,
+          solidBorder.scale(0.5));
     });
 
     test('lerps border colors and gradients', () {
@@ -183,9 +193,9 @@ void main() {
       }
       final outlined = MorphableShapeBorderTween(
         begin: const CircleShapeBorder(
-            border: DynamicBorderSide(width: 4, gradient: radialGradient)),
+            side: DynamicBorderSide(width: 4, gradient: radialGradient)),
         end: const StarShapeBorder(
-            border: DynamicBorderSide(width: 2, gradient: sweepGradient)),
+            side: DynamicBorderSide(width: 2, gradient: sweepGradient)),
       );
       for (final t in const [0.0, 0.3, 0.7, 1.0]) {
         paintShape(outlined.lerp(t)!, const Rect.fromLTWH(10, 10, 100, 100));

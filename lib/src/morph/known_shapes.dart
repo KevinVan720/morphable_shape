@@ -1,6 +1,17 @@
 import 'package:flutter/painting.dart';
-import 'package:morphable_shape/morphable_shape.dart';
 import 'package:morphable_shape/src/morph/frozen_shape.dart';
+import 'package:morphable_shape/src/shape_borders/arc.dart';
+import 'package:morphable_shape/src/shape_borders/arrow.dart';
+import 'package:morphable_shape/src/shape_borders/bubble.dart';
+import 'package:morphable_shape/src/shape_borders/circle.dart';
+import 'package:morphable_shape/src/shape_borders/morph.dart';
+import 'package:morphable_shape/src/shape_borders/path.dart';
+import 'package:morphable_shape/src/shape_borders/polygon.dart';
+import 'package:morphable_shape/src/shape_borders/rectangle.dart';
+import 'package:morphable_shape/src/shape_borders/rounded_rectangle.dart';
+import 'package:morphable_shape/src/shape_borders/star.dart';
+import 'package:morphable_shape/src/shape_borders/trapezoid.dart';
+import 'package:morphable_shape/src/shape_borders/triangle.dart';
 
 /// Whether a shape is one of this package, or one of Flutter's that it handles.
 ///

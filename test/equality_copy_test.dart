@@ -32,72 +32,15 @@ void expectValueSemantics(EqualityCase c) {
 
 void main() {
   group('data classes', () {
-    test('DynamicRadius', () {
-      expectValueSemantics(EqualityCase(
-        () => DynamicRadius.elliptical(
-            Length(10), Length(5, unit: LengthUnit.percent)),
-        (v) => [
-          (v as DynamicRadius).copyWith(x: Length(11)),
-          v.copyWith(y: Length(5)),
-          DynamicRadius.zero,
-        ],
-      ));
-      final radius = DynamicRadius.circular(Length(3));
-      expect(radius.x, Length(3));
-      expect(radius.y, Length(3));
-      expect(radius.copyWith(), radius);
-      expect(
-          radius.toRadius(size: const Size(10, 10)), const Radius.circular(3));
-      expect(
-          DynamicRadius.elliptical(Length(50, unit: LengthUnit.percent),
-                  Length(10, unit: LengthUnit.percent))
-              .toRadius(size: const Size(200, 100)),
-          const Radius.elliptical(100, 10));
-    });
-
-    test('DynamicBorderRadius', () {
-      expectValueSemantics(EqualityCase(
-        () => DynamicBorderRadius.only(
-            topLeft: DynamicRadius.circular(Length(1)),
-            bottomRight: DynamicRadius.circular(Length(2))),
-        (v) => [
-          (v as DynamicBorderRadius)
-              .copyWith(topLeft: DynamicRadius.circular(Length(3))),
-          v.copyWith(topRight: DynamicRadius.circular(Length(3))),
-          v.copyWith(bottomLeft: DynamicRadius.circular(Length(3))),
-          v.copyWith(bottomRight: DynamicRadius.circular(Length(3))),
-        ],
-      ));
-      final radius = DynamicBorderRadius.all(DynamicRadius.circular(Length(4)));
-      expect(radius.copyWith(), radius);
-      expect(radius.toBorderRadius(size: const Size(10, 10)),
-          BorderRadius.circular(4));
-    });
-
-    test('DynamicOffset', () {
-      expectValueSemantics(EqualityCase(
-        () => DynamicOffset(Length(1), Length(2, unit: LengthUnit.percent)),
-        (v) => [
-          (v as DynamicOffset).copyWith(dx: Length(2)),
-          v.copyWith(dy: Length(2)),
-          DynamicOffset.zero,
-        ],
-      ));
-      expect(
-          DynamicOffset(Length(1), Length(50, unit: LengthUnit.percent))
-              .toOffset(size: const Size(10, 30)),
-          const Offset(1, 15));
-    });
-
     test('DynamicBorderSide', () {
       expectValueSemantics(EqualityCase(
         () => DynamicBorderSide(
           color: red,
           width: 3,
           gradient: LinearGradient(colors: [red, blue]),
-          begin: Length(1),
-          end: Length(2),
-          shift: Length(3),
+          beginFraction: 0.1,
+          endFraction: 0.2,
+          shiftFraction: 0.3,
           strokeCap: StrokeCap.round,
           strokeJoin: StrokeJoin.bevel,
         ),
@@ -106,14 +49,16 @@ void main() {
           v.copyWith(width: 4),
           v.copyWith(gradient: LinearGradient(colors: [blue, red])),
           v.copyWith(style: BorderStyle.none),
-          v.copyWith(begin: Length(5)),
-          v.copyWith(end: Length(5)),
-          v.copyWith(shift: Length(5)),
+          v.copyWith(strokeAlign: BorderSide.strokeAlignCenter),
+          v.copyWith(beginFraction: 0.5),
+          v.copyWith(endFraction: 0.5),
+          v.copyWith(shiftFraction: 0.5),
           v.copyWith(strokeCap: StrokeCap.square),
           v.copyWith(strokeJoin: StrokeJoin.miter),
+          BorderSide(color: red, width: 3),
         ],
       ));
-      expect(solidBorder.copyWith(), solidBorder);
+      expect(partialBorder.copyWith(), partialBorder);
     });
 
     test('RectangleCornerStyles', () {
@@ -134,16 +79,15 @@ void main() {
     test('RectangleBorderSides', () {
       expectValueSemantics(EqualityCase(
         () => RectangleBorderSides.only(
-            top: DynamicBorderSide(width: 1),
-            left: DynamicBorderSide(width: 2)),
+            top: BorderSide(width: 1), left: DynamicBorderSide(width: 2)),
         (v) => [
-          (v as RectangleBorderSides).copyWith(top: DynamicBorderSide.none),
-          v.copyWith(bottom: DynamicBorderSide(width: 3)),
-          v.copyWith(left: DynamicBorderSide.none),
-          v.copyWith(right: DynamicBorderSide(width: 3)),
+          (v as RectangleBorderSides).copyWith(top: BorderSide.none),
+          v.copyWith(bottom: BorderSide(width: 3)),
+          v.copyWith(left: BorderSide.none),
+          v.copyWith(right: BorderSide(width: 3)),
         ],
       ));
-      expect(RectangleBorderSides.all(DynamicBorderSide.none),
+      expect(RectangleBorderSides.all(BorderSide.none),
           RectangleBorderSides.only());
       expect(
           RectangleBorderSides.symmetric(
@@ -172,155 +116,200 @@ void main() {
               spreadRadius: 4,
               gradient: LinearGradient(colors: [red, blue]),
               blurStyle: BlurStyle.outer),
+          (v as ShapeShadow).copyWith(color: blue),
+          v.copyWith(offset: Offset(2, 1)),
+          v.copyWith(blurRadius: 4),
+          v.copyWith(spreadRadius: 3),
+          v.copyWith(blurStyle: BlurStyle.inner),
+          v.copyWith(gradient: LinearGradient(colors: [blue, red])),
         ],
       ));
+      const shadow = ShapeShadow(
+          color: red,
+          offset: Offset(1, 2),
+          blurRadius: 3,
+          spreadRadius: 4,
+          blurStyle: BlurStyle.solid);
+      expect(shadow.copyWith(), shadow);
     });
   });
 
   group('shape borders', () {
+    BorderSide side() => BorderSide(width: 2);
+    BorderSide other() => BorderSide(width: 3);
     final cases = <String, EqualityCase>{
       'Rectangle': EqualityCase(
         () => RectangleShapeBorder(
-          borderRadius:
-              DynamicBorderRadius.all(DynamicRadius.circular(Length(10))),
+          borderRadius: BorderRadius.circular(10),
           cornerStyles: RectangleCornerStyles.all(CornerStyle.concave),
-          border: DynamicBorderSide(width: 2, color: red),
+          side: side(),
         ),
         (v) => [
-          (v as RectangleShapeBorder).copyWith(
+          (v as RectangleShapeBorder)
+              .copyWith(borderRadius: BorderRadius.circular(11)),
+          v.copyWith(
               borderRadius:
-                  DynamicBorderRadius.all(DynamicRadius.circular(Length(11)))),
+                  BorderRadiusDirectional.only(topStart: Radius.circular(10))),
           v.copyWith(
               cornerStyles: RectangleCornerStyles.all(CornerStyle.cutout)),
-          v.copyWith(border: DynamicBorderSide.none),
-          RoundedRectangleShapeBorder(),
+          v.copyWith(side: other()),
+          RoundedRectangleShapeBorder(
+              borderRadius: BorderRadius.circular(10), side: side()),
         ],
       ),
       'RoundedRectangle': EqualityCase(
         () => RoundedRectangleShapeBorder(
-          borderRadius:
-              DynamicBorderRadius.all(DynamicRadius.circular(Length(10))),
-          borderSides:
-              RectangleBorderSides.only(top: DynamicBorderSide(width: 2)),
+          borderRadius: BorderRadius.circular(10),
+          borderSides: RectangleBorderSides.only(top: side()),
         ),
         (v) => [
-          (v as RoundedRectangleShapeBorder).copyWith(
-              borderRadius:
-                  DynamicBorderRadius.all(DynamicRadius.circular(Length(11)))),
-          v.copyWith(
-              borders:
-                  RectangleBorderSides.only(left: DynamicBorderSide(width: 2))),
-          RectangleShapeBorder(),
+          (v as RoundedRectangleShapeBorder)
+              .copyWith(borderRadius: BorderRadius.circular(11)),
+          v.copyWith(borderSides: RectangleBorderSides.only(left: side())),
+          v.copyWith(side: side()),
+          RectangleShapeBorder(
+              borderRadius: BorderRadius.circular(10), side: side()),
+        ],
+      ),
+      'RoundedRectangle with one side': EqualityCase(
+        () => RoundedRectangleShapeBorder(
+            borderRadius: BorderRadius.circular(10), side: side()),
+        (v) => [
+          (v as RoundedRectangleShapeBorder).copyWith(side: other()),
+          v.copyWith(borderSides: RectangleBorderSides.all(side())),
         ],
       ),
       'Circle': EqualityCase(
-        () => CircleShapeBorder(border: DynamicBorderSide(width: 2)),
+        () => CircleShapeBorder(side: side()),
         (v) => [
-          (v as CircleShapeBorder)
-              .copyWith(border: DynamicBorderSide(width: 3)),
+          (v as CircleShapeBorder).copyWith(side: other()),
           CircleShapeBorder(),
         ],
       ),
       'Polygon': EqualityCase(
         () => PolygonShapeBorder(
             sides: 6,
-            cornerRadius: Length(5),
+            cornerRadius: 5,
             cornerStyle: CornerStyle.straight,
-            border: DynamicBorderSide(width: 2)),
+            side: side()),
         (v) => [
           (v as PolygonShapeBorder).copyWith(sides: 7),
-          v.copyWith(cornerRadius: Length(6)),
+          v.copyWith(cornerRadius: 6),
           v.copyWith(cornerStyle: CornerStyle.rounded),
-          v.copyWith(border: DynamicBorderSide.none),
+          v.copyWith(side: other()),
         ],
       ),
       'Star': EqualityCase(
         () => StarShapeBorder(
             corners: 6,
-            inset: Length(30, unit: LengthUnit.percent),
-            cornerRadius: Length(5),
-            insetRadius: Length(4),
+            insetFraction: 0.3,
+            cornerRadius: 5,
+            insetRadius: 4,
             cornerStyle: CornerStyle.concave,
             insetStyle: CornerStyle.straight,
-            border: DynamicBorderSide(width: 2)),
+            side: side()),
         (v) => [
           (v as StarShapeBorder).copyWith(corners: 7),
-          v.copyWith(inset: Length(31, unit: LengthUnit.percent)),
-          v.copyWith(cornerRadius: Length(6)),
-          v.copyWith(insetRadius: Length(6)),
+          v.copyWith(insetFraction: 0.31),
+          v.copyWith(cornerRadius: 6),
+          v.copyWith(insetRadius: 6),
           v.copyWith(cornerStyle: CornerStyle.rounded),
           v.copyWith(insetStyle: CornerStyle.rounded),
-          v.copyWith(border: DynamicBorderSide.none),
+          v.copyWith(side: other()),
         ],
       ),
       'Arc': EqualityCase(
         () => ArcShapeBorder(
-            side: ShapeSide.left,
+            edge: ShapeSide.left,
             isOutward: false,
-            arcHeight: Length(12),
-            border: DynamicBorderSide(width: 2)),
+            arcHeight: 12,
+            side: side()),
         (v) => [
-          (v as ArcShapeBorder).copyWith(side: ShapeSide.right),
+          (v as ArcShapeBorder).copyWith(edge: ShapeSide.right),
           v.copyWith(isOutward: true),
-          v.copyWith(arcHeight: Length(13)),
-          v.copyWith(border: DynamicBorderSide.none),
+          v.copyWith(arcHeight: 13),
+          v.copyWith(side: other()),
         ],
       ),
       'Arrow': EqualityCase(
         () => ArrowShapeBorder(
-            side: ShapeSide.top,
-            arrowHeight: Length(10),
-            tailWidth: Length(20),
-            border: DynamicBorderSide(width: 2)),
+            edge: ShapeSide.top,
+            arrowHeightFraction: 0.1,
+            tailWidthFraction: 0.2,
+            side: side()),
         (v) => [
-          (v as ArrowShapeBorder).copyWith(side: ShapeSide.bottom),
-          v.copyWith(arrowHeight: Length(11)),
-          v.copyWith(tailWidth: Length(21)),
-          v.copyWith(border: DynamicBorderSide.none),
+          (v as ArrowShapeBorder).copyWith(edge: ShapeSide.bottom),
+          v.copyWith(arrowHeightFraction: 0.11),
+          v.copyWith(tailWidthFraction: 0.21),
+          v.copyWith(side: other()),
         ],
       ),
       'Bubble': EqualityCase(
         () => BubbleShapeBorder(
-            side: ShapeSide.left,
-            borderRadius: Length(3),
-            arrowHeight: Length(4),
-            arrowWidth: Length(5),
-            arrowCenterPosition: Length(6),
-            arrowHeadPosition: Length(7),
-            border: DynamicBorderSide(width: 2)),
+            edge: ShapeSide.left,
+            borderRadius: 3,
+            arrowHeight: 4,
+            arrowWidth: 5,
+            arrowCenterFraction: 0.6,
+            arrowHeadFraction: 0.7,
+            side: side()),
         (v) => [
-          (v as BubbleShapeBorder).copyWith(side: ShapeSide.top),
-          v.copyWith(borderRadius: Length(1)),
-          v.copyWith(arrowHeight: Length(1)),
-          v.copyWith(arrowWidth: Length(1)),
-          v.copyWith(arrowCenterPosition: Length(1)),
-          v.copyWith(arrowHeadPosition: Length(1)),
-          v.copyWith(border: DynamicBorderSide.none),
+          (v as BubbleShapeBorder).copyWith(edge: ShapeSide.top),
+          v.copyWith(borderRadius: 1),
+          v.copyWith(arrowHeight: 1),
+          v.copyWith(arrowWidth: 1),
+          v.copyWith(arrowCenterFraction: 0.1),
+          v.copyWith(arrowHeadFraction: 0.1),
+          v.copyWith(side: other()),
         ],
       ),
       'Trapezoid': EqualityCase(
         () => TrapezoidShapeBorder(
-            side: ShapeSide.right,
-            inset: Length(9),
-            border: DynamicBorderSide(width: 2)),
+            edge: ShapeSide.right, insetFraction: 0.1, side: side()),
         (v) => [
-          (v as TrapezoidShapeBorder).copyWith(side: ShapeSide.left),
-          v.copyWith(inset: Length(10)),
-          v.copyWith(border: DynamicBorderSide.none),
+          (v as TrapezoidShapeBorder).copyWith(edge: ShapeSide.left),
+          v.copyWith(insetFraction: 0.11),
+          v.copyWith(side: other()),
         ],
       ),
       'Triangle': EqualityCase(
         () => TriangleShapeBorder(
-            point1: DynamicOffset(Length(1), Length(2)),
-            point2: DynamicOffset(Length(3), Length(4)),
-            point3: DynamicOffset(Length(5), Length(6)),
-            border: DynamicBorderSide(width: 2)),
+            point1: Alignment(0.1, 0.2),
+            point2: AlignmentDirectional(0.3, 0.4),
+            point3: Alignment(0.5, 0.6),
+            side: side()),
         (v) => [
-          (v as TriangleShapeBorder)
-              .copyWith(point1: DynamicOffset(Length(0), Length(0))),
-          v.copyWith(point2: DynamicOffset(Length(0), Length(0))),
-          v.copyWith(point3: DynamicOffset(Length(0), Length(0))),
-          v.copyWith(border: DynamicBorderSide.none),
+          (v as TriangleShapeBorder).copyWith(point1: Alignment.center),
+          v.copyWith(point2: Alignment.center),
+          v.copyWith(point3: Alignment.center),
+          v.copyWith(side: other()),
+        ],
+      ),
+      'Path': EqualityCase(
+        () => PathShapeBorder(path: samplePath(), side: side()),
+        (v) {
+          final paths = [
+            for (final change in <void Function(DynamicPath path)>[
+              (path) => path.moveNodeTo(0, const Offset(1, 0)),
+              (path) => path.nodes[1].next = const Offset(100, 60),
+              (path) => path.nodes[2].prev = null,
+              (path) => path.nodes.removeLast(),
+              (path) => path.resize(const Size(200, 100)),
+            ])
+              samplePath()..also(change),
+          ];
+          return [
+            for (final path in paths)
+              (v as PathShapeBorder).copyWith(path: path),
+            (v as PathShapeBorder).copyWith(side: other()),
+          ];
+        },
+      ),
+      'A shape of an app': EqualityCase(
+        () => _HouseShapeBorder(side: side()),
+        (v) => [
+          (v as _HouseShapeBorder).copyWith(side: other()),
+          CircleShapeBorder(side: side()),
         ],
       ),
     };
@@ -337,6 +326,22 @@ void main() {
         expect(copy, shape);
         expect(copy.toJson(), shape.toJson());
       });
+
+      test('${entry.key}.copyWith(side:) only changes the border', () {
+        final shape = entry.value.build() as MorphableShapeBorder;
+        const rect = Rect.fromLTWH(0, 0, 120, 80);
+        final copy = shape.copyWith(side: gradientBorder);
+        expect(copy.side, gradientBorder);
+        List<Offset> nodes(MorphableShapeBorder shape) => [
+              for (final node in shape
+                  .generateOuterDynamicPath(rect,
+                      textDirection: TextDirection.ltr)
+                  .nodes)
+                node.position,
+            ];
+        expect(nodes(copy), nodes(shape));
+        expect(copy.copyWith(side: BorderSide.none).side, BorderSide.none);
+      });
     }
 
     test('different shape types are never equal', () {
@@ -348,19 +353,17 @@ void main() {
       }
     });
 
-    test('Path shapes compare their path by identity', () {
-      // DynamicPath is mutable (the shape editor edits it in place), so path
-      // shapes keep identity semantics for their path.
+    test('a path can only be changed with copyWith', () {
       final path = samplePath();
       final shape = PathShapeBorder(path: path);
-      expect(shape.copyWith().path, same(path));
-      expect(shape.copyWith().toJson(), shape.toJson());
-      expect(shape.copyWith(border: solidBorder).border, solidBorder);
-      final otherPath = samplePath();
-      expect(shape.copyWith(path: otherPath).path, same(otherPath));
-      expect(shape.isSameMorphGeometry(shape.copyWith()), isTrue);
-      expect(
-          shape.isSameMorphGeometry(PathShapeBorder(path: otherPath)), isFalse);
+      final json = shape.toJson();
+      path.moveNodeTo(0, const Offset(50, 50));
+      shape.path.moveNodeTo(0, const Offset(50, 50));
+      shape.path.nodes.clear();
+      expect(shape.toJson(), json);
+      expect(shape, PathShapeBorder(path: samplePath()));
+      expect(shape.copyWith(path: path).path.nodes.first.position,
+          const Offset(50, 50));
     });
   });
 
@@ -400,17 +403,17 @@ void main() {
           isTrue);
       expect(
           ArcShapeBorder()
-              .isSameMorphGeometry(ArcShapeBorder(side: ShapeSide.top)),
+              .isSameMorphGeometry(ArcShapeBorder(edge: ShapeSide.top)),
           isFalse);
       expect(
           ArrowShapeBorder()
-              .isSameMorphGeometry(ArrowShapeBorder(side: ShapeSide.left)),
+              .isSameMorphGeometry(ArrowShapeBorder(edge: ShapeSide.left)),
           isFalse);
       expect(
           BubbleShapeBorder().isSameMorphGeometry(BubbleShapeBorder()), isTrue);
       expect(
           TrapezoidShapeBorder()
-              .isSameMorphGeometry(TrapezoidShapeBorder(side: ShapeSide.left)),
+              .isSameMorphGeometry(TrapezoidShapeBorder(edge: ShapeSide.left)),
           isTrue);
       expect(TriangleShapeBorder().isSameMorphGeometry(TriangleShapeBorder()),
           isTrue);
@@ -418,4 +421,77 @@ void main() {
           isFalse);
     });
   });
+
+  group('scale', () {
+    test('makes everything that is in pixels larger', () {
+      for (final MapEntry(key: name, value: shape) in sampleShapes().entries) {
+        const size = Size(120, 80);
+        final large = shape.scale(3);
+        final nodes = shape.generateOuterDynamicPath(Offset.zero & size).nodes;
+        final largeNodes =
+            large.generateOuterDynamicPath(Offset.zero & size * 3).nodes;
+        expect(largeNodes, hasLength(nodes.length), reason: name);
+        for (int i = 0; i < nodes.length; i++) {
+          expect(largeNodes[i].position,
+              offsetMoreOrLessEquals(nodes[i].position * 3, epsilon: 0.01),
+              reason: name);
+        }
+        expect(large.dimensions, shape.dimensions * 3, reason: name);
+      }
+    });
+
+    test('keeps everything else', () {
+      expect(partialBorder.scale(2), partialBorder.copyWith(width: 6));
+      expect(
+          StarShapeBorder(
+                  corners: 5,
+                  insetFraction: 0.3,
+                  cornerRadius: 4,
+                  insetRadius: 2,
+                  side: outsideBorder)
+              .scale(0.5),
+          StarShapeBorder(
+              corners: 5,
+              insetFraction: 0.3,
+              cornerRadius: 2,
+              insetRadius: 1,
+              side: outsideBorder.copyWith(width: 2.5)));
+    });
+
+    test('to nothing hides the border', () {
+      for (final shape in sampleShapes().values) {
+        final nothing = shape.scale(0);
+        expect(nothing.side.style, BorderStyle.none);
+        expect(nothing.dimensions, EdgeInsets.zero);
+      }
+    });
+  });
+}
+
+extension on DynamicPath {
+  void also(void Function(DynamicPath path) change) => change(this);
+}
+
+/// The one from the documentation of [MorphableShapeBorder].
+class _HouseShapeBorder extends MorphableShapeBorder {
+  const _HouseShapeBorder({super.side});
+
+  @override
+  DynamicPath generateOuterDynamicPath(Rect rect,
+      {TextDirection? textDirection}) {
+    return DynamicPath(size: rect.size, nodes: [
+      DynamicNode(position: rect.topCenter),
+      DynamicNode(position: rect.centerRight),
+      DynamicNode(position: rect.bottomRight),
+      DynamicNode(position: rect.bottomLeft),
+      DynamicNode(position: rect.centerLeft),
+    ]);
+  }
+
+  @override
+  _HouseShapeBorder copyWith({BorderSide? side}) =>
+      _HouseShapeBorder(side: side ?? this.side);
+
+  @override
+  Map<String, dynamic> toJson() => {'type': 'House'};
 }

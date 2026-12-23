@@ -1,0 +1,33 @@
+name: Online editor
+
+# Publishes the example app of each release at https://flutter-shape-2b19e.web.app
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: example
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+      # Only the folders for Android and iOS are in the repository.
+      - run: flutter create --platforms web .
+      - run: flutter build web
+      - run: |
+          echo '{"hosting": {"public": "build/web"}}' > firebase.json
+      - uses: FirebaseExtended/action-hosting-deploy@v0
+        with:
+          firebaseServiceAccount: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_FLUTTER_SHAPE_2B19E }}
+          projectId: flutter-shape-2b19e
+          channelId: live
+          entryPoint: example

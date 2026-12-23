@@ -1,7 +1,7 @@
 import 'dart:math';
 
 import 'package:flutter/painting.dart';
-import 'package:morphable_shape/morphable_shape.dart';
+import 'package:flutter_test/flutter_test.dart';
 import 'package:morphable_shape/src/morph/outline.dart';
 import 'package:morphable_shape/src/morph/shape_outline.dart';
 
@@ -53,6 +53,17 @@ double farthest(List<Offset> points, List<Offset> others) {
   return sqrt(worst);
 }
 
+/// Expects that a [path] is nowhere more than a tenth of a pixel away from the
+/// [expected] one.
+void expectSamePath(Path path, Path expected, {String? reason}) {
+  for (final (a, b) in [(path, expected), (expected, path)]) {
+    // A line through points on a path cuts off a bit of its corners.
+    expect(farthest(pointsOfPath(a, step: 2), pointsOfPath(b, step: 0.25)),
+        lessThan(0.1),
+        reason: reason);
+  }
+}
+
 /// The largest distance between two outlines, in pixels.
 double distanceBetween(Outline a, Outline b, {int perCurve = 8}) {
   final x = pointsOf(a, perCurve: perCurve);
@@ -96,8 +107,3 @@ bool crossesItself(List<Offset> points, {double tolerance = 0.01}) {
   }
   return false;
 }
-
-/// All presets by name.
-Map<String, MorphableShapeBorder> allPresets() => {
-      for (final group in presetShapeMap.values) ...group,
-    };

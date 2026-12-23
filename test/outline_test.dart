@@ -204,6 +204,64 @@ void main() {
     // A corner that is too sharp doesn't end far away.
     final needle = polygon(const [Offset(0, 0), Offset(100, 1), Offset(0, 2)]);
     expect(needle.moveSides(2).nodeBounds.right, lessThan(120));
+    // This one is just not sharp enough for that: 3.7 times the distance.
+    final tip = polygon([
+      const Offset(0, 0),
+      Offset(100, 100 * tan(pi / 11.5)),
+      Offset(0, 200 * tan(pi / 11.5)),
+    ]);
+    expect(tip.moveSides(2).nodeBounds.right,
+        closeTo(100 + 2 / sin(pi / 11.5), 1e-3));
+  });
+
+  test('Outline.moveSides moves the sides of a curve that turns around', () {
+    // Both of its ends go straight down, so they never meet.
+    final arch = Outline.fromDynamicPath(DynamicPath(size: size, nodes: [
+      DynamicNode(position: const Offset(20, 80), next: const Offset(20, 20)),
+      DynamicNode(position: const Offset(100, 80), prev: const Offset(100, 20)),
+    ]));
+    final moved = arch.moveSides(5);
+    expect(moved.length, arch.length);
+    expect(moved.controlsOf(0), const [
+      Offset(15, 85), Offset(15, 15), Offset(105, 15), Offset(105, 85), //
+    ]);
+  });
+
+  test('Outline.moveSides keeps curves at the same distance', () {
+    BorderRadius round(double radius) =>
+        BorderRadius.all(Radius.circular(radius));
+    for (final (shape, tolerance) in <(ShapeBorder, double)>[
+      (const CircleBorder(), 0.001),
+      (RectangleShapeBorder(borderRadius: round(40)), 0.001),
+      (const CircleShapeBorder(), 0.02),
+      // At its corners, a curve isn't cut where it meets the other side.
+      (const ArcShapeBorder(), 0.03),
+      // Its corners are one curve, and not two.
+      (ContinuousRectangleBorder(borderRadius: round(80)), 0.1),
+    ]) {
+      final outline = outlineOf(shape, size);
+      final points = pointsOf(outline, perCurve: 60);
+      for (final distance in const [-12.0, -3.0, 3.0, 12.0]) {
+        final moved = outline.moveSides(distance);
+        expect(moved.length, outline.length);
+        final exact = <Offset>[];
+        for (int i = 0; i < outline.length; i++) {
+          if (outline.isLine(i)) continue;
+          for (final t in const [0.1, 0.3, 0.5, 0.7, 0.9]) {
+            final Offset(:dx, :dy) = outline.directionAt(i, t);
+            final point = outline.pointAt(i, t) + Offset(dy, -dx) * distance;
+            // Next to a corner, another side can be closer.
+            if (farthest([point], points) > distance.abs() - 0.1) {
+              exact.add(point);
+            }
+          }
+        }
+        expect(exact.length, greaterThan(9));
+        expect(farthest(exact, pointsOf(moved, perCurve: 60)),
+            lessThan(tolerance * distance.abs()),
+            reason: '$shape, $distance');
+      }
+    }
   });
 
   group('Outline.allFromPath', () {

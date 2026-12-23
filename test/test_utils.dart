@@ -15,17 +15,21 @@ const RadialGradient radialGradient = RadialGradient(colors: [green, red]);
 const SweepGradient sweepGradient = SweepGradient(colors: [blue, green]);
 
 const DynamicBorderSide solidBorder = DynamicBorderSide(width: 4, color: red);
-const DynamicBorderSide gradientBorder =
-    DynamicBorderSide(width: 6, gradient: linearGradient);
+const DynamicBorderSide gradientBorder = DynamicBorderSide(
+    width: 6,
+    gradient: linearGradient,
+    strokeAlign: BorderSide.strokeAlignCenter);
 const DynamicBorderSide partialBorder = DynamicBorderSide(
   width: 3,
   color: blue,
-  begin: Length(10, unit: LengthUnit.percent),
-  end: Length(60, unit: LengthUnit.percent),
-  shift: Length(20, unit: LengthUnit.percent),
+  beginFraction: 0.1,
+  endFraction: 0.6,
+  shiftFraction: 0.2,
   strokeCap: StrokeCap.round,
   strokeJoin: StrokeJoin.round,
 );
+const BorderSide outsideBorder = BorderSide(
+    width: 5, color: translucent, strokeAlign: BorderSide.strokeAlignOutside);
 
 /// The sizes every shape gets checked with.
 const List<Size> sampleSizes = [Size(100, 100), Size(240, 80), Size(60, 150)];
@@ -51,78 +55,75 @@ Map<String, MorphableShapeBorder> defaultShapes() => {
       'Path': PathShapeBorder(path: samplePath()),
     };
 
-/// A wide selection of configured shapes (every type, side, corner style and
-/// a few border variations).
+/// A wide selection of configured shapes (every type, edge, corner style and
+/// kind of border).
 Map<String, MorphableShapeBorder> sampleShapes() {
   final shapes = <String, MorphableShapeBorder>{...defaultShapes()};
   for (final style in CornerStyle.values) {
     shapes['Rectangle.${style.name}'] = RectangleShapeBorder(
-      borderRadius: const DynamicBorderRadius.all(
-          DynamicRadius.circular(Length(20, unit: LengthUnit.percent))),
+      borderRadius: const BorderRadius.all(Radius.elliptical(24, 16)),
       cornerStyles: RectangleCornerStyles.all(style),
-      border: solidBorder,
+      side: solidBorder,
     );
     shapes['Polygon.${style.name}'] = PolygonShapeBorder(
       sides: 6,
       cornerStyle: style,
-      cornerRadius: const Length(30, unit: LengthUnit.percent),
-      border: gradientBorder,
+      cornerRadius: 12,
+      side: gradientBorder,
     );
     shapes['Star.${style.name}'] = StarShapeBorder(
       corners: 5,
       cornerStyle: style,
       insetStyle: style,
-      cornerRadius: const Length(20, unit: LengthUnit.percent),
-      insetRadius: const Length(20, unit: LengthUnit.percent),
-      border: partialBorder,
+      cornerRadius: 4,
+      insetRadius: 4,
+      side: partialBorder,
     );
   }
-  for (final side in ShapeSide.values) {
-    shapes['Arc.${side.name}.out'] =
-        ArcShapeBorder(side: side, border: solidBorder);
-    shapes['Arc.${side.name}.in'] = ArcShapeBorder(
-        side: side,
-        isOutward: false,
-        arcHeight: const Length(30, unit: LengthUnit.percent));
-    shapes['Arrow.${side.name}'] =
-        ArrowShapeBorder(side: side, border: gradientBorder);
-    shapes['Bubble.${side.name}'] =
-        BubbleShapeBorder(side: side, border: partialBorder);
-    shapes['Trapezoid.${side.name}'] =
-        TrapezoidShapeBorder(side: side, border: solidBorder);
+  for (final edge in ShapeSide.values) {
+    shapes['Arc.${edge.name}.out'] =
+        ArcShapeBorder(edge: edge, side: solidBorder);
+    shapes['Arc.${edge.name}.in'] = ArcShapeBorder(
+        edge: edge, isOutward: false, arcHeight: 28, side: outsideBorder);
+    shapes['Arrow.${edge.name}'] =
+        ArrowShapeBorder(edge: edge, side: gradientBorder);
+    shapes['Bubble.${edge.name}'] =
+        BubbleShapeBorder(edge: edge, side: partialBorder);
+    shapes['Trapezoid.${edge.name}'] =
+        TrapezoidShapeBorder(edge: edge, side: solidBorder);
   }
+  shapes['RoundedRectangle.side'] = const RoundedRectangleShapeBorder(
+      borderRadius: BorderRadius.all(Radius.circular(20)), side: outsideBorder);
   shapes['RoundedRectangle.borders'] = const RoundedRectangleShapeBorder(
-    borderRadius: DynamicBorderRadius.only(
-      topLeft: DynamicRadius.circular(Length(30, unit: LengthUnit.percent)),
-      bottomRight: DynamicRadius.elliptical(
-          Length(60), Length(10, unit: LengthUnit.percent)),
+    borderRadius: BorderRadius.only(
+      topLeft: Radius.elliptical(30, 24),
+      bottomRight: Radius.elliptical(60, 8),
     ),
     borderSides: RectangleBorderSides.only(
       top: DynamicBorderSide(width: 5, color: red),
       right: DynamicBorderSide(width: 10, gradient: radialGradient),
-      bottom: DynamicBorderSide(width: 2, color: translucent),
+      bottom: BorderSide(width: 2, color: translucent),
       left: DynamicBorderSide(width: 8, gradient: sweepGradient),
     ),
   );
   shapes['RoundedRectangle.circular100'] = const RoundedRectangleShapeBorder(
-    borderRadius: DynamicBorderRadius.all(DynamicRadius.circular(Length(100))),
+    borderRadius: BorderRadius.all(Radius.circular(100)),
     borderSides: RectangleBorderSides.all(solidBorder),
   );
   shapes['RoundedRectangle.hugeBorder'] = const RoundedRectangleShapeBorder(
     borderSides: RectangleBorderSides.symmetric(
-        horizontal: DynamicBorderSide(width: 200, color: red),
-        vertical: DynamicBorderSide(width: 30, color: blue)),
+        horizontal: BorderSide(width: 200, color: red),
+        vertical: BorderSide(width: 30, color: blue)),
   );
-  shapes['Circle.border'] = const CircleShapeBorder(border: gradientBorder);
+  shapes['Circle.border'] = const CircleShapeBorder(side: gradientBorder);
   shapes['Triangle.custom'] = const TriangleShapeBorder(
-    point1: DynamicOffset(Length(10), Length(0, unit: LengthUnit.percent)),
-    point2: DynamicOffset(Length(100, unit: LengthUnit.percent),
-        Length(50, unit: LengthUnit.percent)),
-    point3: DynamicOffset(Length(0), Length(100, unit: LengthUnit.percent)),
-    border: partialBorder,
+    point1: Alignment(-0.8, -1),
+    point2: Alignment.centerRight,
+    point3: Alignment.bottomLeft,
+    side: partialBorder,
   );
   shapes['Path.border'] =
-      PathShapeBorder(path: samplePath(), border: solidBorder);
+      PathShapeBorder(path: samplePath(), side: solidBorder);
   return shapes;
 }
 

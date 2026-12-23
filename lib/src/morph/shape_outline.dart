@@ -1,6 +1,6 @@
 import 'dart:math';
+import 'dart:ui' show Tangent;
 
-import 'package:dimension/dimension.dart';
 import 'package:flutter/foundation.dart' show kDebugMode, listEquals;
 import 'package:flutter/painting.dart';
 import 'package:morphable_shape/src/dynamic_path/dynamic_path.dart';
@@ -12,11 +12,9 @@ import 'package:morphable_shape/src/morph/ruler.dart';
 import 'package:morphable_shape/src/morph/simplify.dart';
 import 'package:morphable_shape/src/morphable_shape_border.dart';
 import 'package:morphable_shape/src/shape_borders/morph.dart';
-import 'package:morphable_shape/src/shape_borders/path.dart';
 import 'package:morphable_shape/src/shape_borders/rectangle.dart';
 import 'package:morphable_shape/src/shape_borders/rounded_rectangle.dart';
 import 'package:morphable_shape/src/ui_data_classes/corner_style.dart';
-import 'package:morphable_shape/src/ui_data_classes/dynamic_border_radius.dart';
 import 'package:morphable_shape/src/ui_data_classes/dynamic_border_side.dart';
 import 'package:morphable_shape/src/ui_data_classes/dynamic_rectangle_styles.dart';
 
@@ -27,14 +25,13 @@ typedef BorderFill = (Color, Gradient?);
 ///
 /// All shapes are drawn with this, also while they turn into each other.
 class ShapeOutline {
-  const ShapeOutline(
+  ShapeOutline(
     this.outer, {
     this.others = const [],
     this.side = DynamicBorderSide.none,
-    this.strokeAlign = BorderSide.strokeAlignCenter,
-    this.start,
-    this.edge,
-    this.inner,
+    this.start = (0, 0),
+    this.outerEdge,
+    this.innerEdge,
     this.fills,
     this.ownBorders = const [],
   });
@@ -45,8 +42,8 @@ class ShapeOutline {
   /// it is kept for as long as there is a [shape] that has it.
   factory ShapeOutline.of(
       ShapeBorder shape, Size size, TextDirection? textDirection) {
-    // The nodes of a path can be moved, and a hot reload can change other shapes.
-    if (shape is PathShapeBorder || kDebugMode && !isKnownShape(shape)) {
+    // A hot reload can change shapes that are not known.
+    if (kDebugMode && !isKnownShape(shape)) {
       return _measure(shape, size, textDirection);
     }
     final recent = _recent[shape] ??= [];
@@ -74,30 +71,23 @@ class ShapeOutline {
     }
     final rect = Offset.zero & size;
     switch (shape) {
-      case MorphShapeBorder(:final begin, :final end, :final t):
-        return MorphOutlines.of(begin, end, t, size, textDirection);
+      case MorphShapeBorder():
+        return MorphOutlines.of(shape, size, textDirection);
       case FrozenShape():
         return shape.outlineOf(size, textDirection);
-      case FilledBorderShapeBorder():
-        final outer = _follow(shape.generateOuterDynamicPath(rect));
-        final sides = shape.segmentSides();
-        if (sides.nonNulls.isEmpty) return ShapeOutline(outer);
-        final inner = _follow(shape.generateInnerDynamicPath(rect));
-        assert(outer.length == inner.length && outer.length == sides.length);
-        return ShapeOutline(outer, inner: inner, fills: [
-          for (final side in sides)
-            side == null ? null : (side.color, side.gradient),
-        ]);
-      case OutlinedShapeBorder():
-        final side = shape.border;
-        final isWhole = side.begin == null && side.end == null;
-        return ShapeOutline(_follow(shape.generateOuterDynamicPath(rect)),
-            side: side, start: isWhole ? null : (0, 0));
-      case MorphableShapeBorder():
-        return ShapeOutline(
-          _follow(shape.generateOuterDynamicPath(rect)),
-          ownBorders: [(shape, 1)],
-        );
+      case MorphableShapeBorder(:final side):
+        final outer = _follow(
+            shape.generateOuterDynamicPath(rect, textDirection: textDirection));
+        if (shape case RoundedRectangleShapeBorder(:final borderSides?)) {
+          return ShapeOutline(
+            outer,
+            innerEdge: _follow(
+                insideOfBorderSides(shape, borderSides, rect, textDirection)),
+            fills: _fillsOf(borderSides),
+          );
+        }
+        return ShapeOutline(outer,
+            side: DynamicBorderSide.fromBorderSide(side));
       case _ when !isKnownShape(shape):
         final path = shape.getOuterPath(rect, textDirection: textDirection);
         final outlines = Outline.allFromPath(path);
@@ -113,8 +103,7 @@ class ShapeOutline {
       case BoxBorder(isUniform: true, :final top):
         return ShapeOutline(
           _box(rect, BorderRadius.zero),
-          side: _dynamicSide(top),
-          strokeAlign: top.strokeAlign,
+          side: DynamicBorderSide.fromBorderSide(top),
         );
       case Border():
         final sides = _sides(shape.top, shape.right, shape.bottom, shape.left);
@@ -133,9 +122,9 @@ class ShapeOutline {
         final outer = _beveledBox(box);
         return ShapeOutline(
           outer,
-          edge: _beveledBox(box.inflate(side.strokeOutset))
+          outerEdge: _beveledBox(box.inflate(side.strokeOutset))
               .moveSides(side.width / 2),
-          inner: min(hole.width, hole.height) > side.width
+          innerEdge: min(hole.width, hole.height) > side.width
               ? _beveledBox(hole).moveSides(-side.width / 2)
               : outer.shrink(0),
           fills: List.filled(outer.length, (side.color, null)),
@@ -143,10 +132,11 @@ class ShapeOutline {
       case OutlinedBorder(:final side) when shape is! LinearBorder:
         return ShapeOutline(
           _flutterOutline(shape, rect, textDirection),
-          side: _dynamicSide(side),
-          // This one doesn't use the alignment.
-          strokeAlign:
-              shape is ContinuousRectangleBorder ? 0 : side.strokeAlign,
+          side: DynamicBorderSide.fromBorderSide(
+              // This one doesn't use the alignment.
+              shape is ContinuousRectangleBorder
+                  ? side.copyWith(strokeAlign: BorderSide.strokeAlignCenter)
+                  : side),
         );
       default:
         return ShapeOutline(
@@ -275,17 +265,8 @@ class ShapeOutline {
 
   static Outline _box(Rect rect, BorderRadius radius,
       [CornerStyle style = CornerStyle.rounded]) {
-    DynamicRadius corner(Radius radius) =>
-        DynamicRadius.elliptical(Length(radius.x), Length(radius.y));
     final shape = RectangleShapeBorder(
-      borderRadius: DynamicBorderRadius.only(
-        topLeft: corner(radius.topLeft),
-        topRight: corner(radius.topRight),
-        bottomLeft: corner(radius.bottomLeft),
-        bottomRight: corner(radius.bottomRight),
-      ),
-      cornerStyles: RectangleCornerStyles.all(style),
-    );
+        borderRadius: radius, cornerStyles: RectangleCornerStyles.all(style));
     return _follow(shape.generateOuterDynamicPath(Offset.zero & rect.size))
         .transform(1, 1, rect.left, rect.top);
   }
@@ -294,17 +275,27 @@ class ShapeOutline {
           BorderSide bottom, BorderSide left) =>
       RoundedRectangleShapeBorder(
         borderSides: RectangleBorderSides.only(
-          top: _dynamicSide(top),
-          right: _dynamicSide(right),
-          bottom: _dynamicSide(bottom),
-          left: _dynamicSide(left),
-        ),
+            top: top, right: right, bottom: bottom, left: left),
       );
 
-  static DynamicBorderSide _dynamicSide(BorderSide side) =>
-      side.style == BorderStyle.none
-          ? DynamicBorderSide.none
-          : DynamicBorderSide(color: side.color, width: side.width);
+  /// What each segment of a [RoundedRectangleShapeBorder] is filled with.
+  static List<BorderFill?> _fillsOf(RectangleBorderSides sides) {
+    BorderFill? fill(BorderSide side) =>
+        side.style == BorderStyle.none || side.width <= 0
+            ? null
+            : (side.color, side is DynamicBorderSide ? side.gradient : null);
+    final top = fill(sides.top), right = fill(sides.right);
+    final bottom = fill(sides.bottom), left = fill(sides.left);
+    return [
+      // Two sides share the corner between them, unless one of them isn't drawn.
+      for (final (side, next) in [
+        (top, right),
+        (right, bottom),
+        (bottom, left),
+        (left, top),
+      ]) ...[side ?? next, next ?? side, next],
+    ];
+  }
 
   final Outline outer;
 
@@ -314,16 +305,13 @@ class ShapeOutline {
   /// The border that is drawn along [outer].
   final DynamicBorderSide side;
 
-  /// Where this border is, see [BorderSide.strokeAlign].
-  final double strokeAlign;
+  /// The segment, and the position in it, from which on a border is measured if
+  /// only a part of it is drawn.
+  final (int, double) start;
 
-  /// The segment, and the position in it, at which the border starts if only a
-  /// part of it is drawn.
-  final (int, double)? start;
-
-  /// The edges of a border that is not as wide everywhere. The outer [edge] is
-  /// null if it is the same as [outer]. They have as many segments as that.
-  final Outline? edge, inner;
+  /// The edges of a border that is not as wide everywhere. The outer one is null
+  /// if it is the same as [outer]. They have as many segments as that.
+  final Outline? outerEdge, innerEdge;
 
   /// What is between each segment of both edges, if anything.
   final List<BorderFill?>? fills;
@@ -339,10 +327,9 @@ class ShapeOutline {
             (outline.transform(x, y, 0, 0), isHole),
         ],
         side: side,
-        strokeAlign: strokeAlign,
         start: start,
-        edge: edge?.transform(x, y, 0, 0),
-        inner: inner?.transform(x, y, 0, 0),
+        outerEdge: outerEdge?.transform(x, y, 0, 0),
+        innerEdge: innerEdge?.transform(x, y, 0, 0),
         fills: fills,
         ownBorders: ownBorders,
       );
@@ -352,8 +339,9 @@ class ShapeOutline {
   /// If a shape was already simplified in another size, the same segments are
   /// [left] whenever possible.
   (ShapeOutline, List<int>) simplified([List<int>? left]) {
-    final fills = this.fills, start = this.start;
-    final outlines = [outer, edge, inner].nonNulls.toList();
+    final fills = this.fills;
+    final (segment, position) = start;
+    final outlines = [outer, outerEdge, innerEdge].nonNulls.toList();
     var (joined, segments) = left == null
         ? (outlines, const <int>[])
         : simplify(outlines, (segment) => !left.contains(segment),
@@ -370,13 +358,10 @@ class ShapeOutline {
           if (other.$1.nodeBounds.longestSide > 2) other,
       ],
       side: side,
-      strokeAlign: strokeAlign,
-      start: start == null
-          ? null
-          : Ruler(joined.first)
-              .locate(Ruler(outer).shareAt(start.$1, start.$2)),
-      edge: edge == null ? null : joined[1],
-      inner: inner == null ? null : joined.last,
+      start:
+          Ruler(joined.first).locate(Ruler(outer).shareAt(segment, position)),
+      outerEdge: outerEdge == null ? null : joined[1],
+      innerEdge: innerEdge == null ? null : joined.last,
       fills: fills == null
           ? null
           : [for (final segment in segments) fills[segment]],
@@ -385,8 +370,39 @@ class ShapeOutline {
     return (outline, segments);
   }
 
+  /// The same with a border that has two edges, to turn into another one that
+  /// does. They only differ from what is drawn otherwise by less than a pixel.
+  ShapeOutline withEdges() {
+    if (innerEdge != null || side.style == BorderStyle.none || !side.isWhole) {
+      return this;
+    }
+    return ShapeOutline(
+      outer,
+      others: others,
+      outerEdge:
+          side.strokeOutset > 0 ? outer.moveSides(side.strokeOutset) : null,
+      innerEdge: outer.moveSides(-side.strokeInset),
+      fills: List.filled(outer.length, (side.color, side.gradient)),
+      ownBorders: ownBorders,
+    );
+  }
+
   /// The whole shape, moved by an [offset].
-  Path toPath(Offset offset) {
+  Path toPath(Offset offset) => _pathOf(outer, offset);
+
+  /// What the border leaves free of the shape, moved by an [offset].
+  Path toInnerPath(Offset offset) => _pathOf(_inner, offset);
+
+  late final Outline _inner = () {
+    if (innerEdge case final edge?) return edge;
+    final hasInset =
+        side.style != BorderStyle.none && side.isWhole && side.strokeInset > 0;
+    return hasInset
+        ? outer.withShortCurves().moveSides(-side.strokeInset)
+        : outer;
+  }();
+
+  Path _pathOf(Outline outer, Offset offset) {
     final path = outer.toPath(offset);
     for (final (outline, isHole) in others) {
       // Only what runs the other way around becomes a hole.
@@ -403,8 +419,8 @@ class ShapeOutline {
     if (side.style != BorderStyle.none && side.color.a > 0) {
       _paintStroke(canvas, rect, textDirection);
     }
-    if (inner != null && fills != null) {
-      _paintFills(canvas, rect, textDirection, inner!, fills!);
+    if (innerEdge case final innerEdge?) {
+      _paintFills(canvas, rect, textDirection, innerEdge, fills!);
     }
     for (final (shape, opacity) in ownBorders) {
       canvas.saveLayer(null, Paint()..color = Color.fromRGBO(0, 0, 0, opacity));
@@ -414,55 +430,108 @@ class ShapeOutline {
   }
 
   void _paintStroke(Canvas canvas, Rect rect, TextDirection? textDirection) {
-    final (segment, position) = start ?? (0, 0.0);
-    final path = outer.startingAt(segment, position).toPath(rect.topLeft);
+    final (segment, position) = start;
+    final whole = outer.startingAt(segment, position).toPath(rect.topLeft);
+    final line = side.isWhole ? whole : _partOf(whole);
+    if (line == null) return;
+    // A stroke is as wide on both sides of the line. If it shouldn't be, each side
+    // is drawn on its own.
+    final inside = 2 * side.strokeInset, outside = 2 * side.strokeOutset;
+    final isCentered = inside == outside;
     final paint = Paint()
       ..style = PaintingStyle.stroke
       ..color = side.color
       ..shader = side.gradient?.createShader(rect, textDirection: textDirection)
-      ..strokeCap = side.strokeCap
+      ..strokeCap = isCentered ? side.strokeCap : StrokeCap.butt
       ..strokeJoin = side.strokeJoin;
-    void draw(double width) => OutlinedShapeBorder.drawBorderPath(
-        canvas, rect, paint..strokeWidth = width, path, side);
+    void draw(double width) =>
+        canvas.drawPath(line, paint..strokeWidth = width);
+    if (isCentered) return draw(side.width);
 
-    // A stroke is as wide on both sides of the path. If it shouldn't be, each
-    // side is drawn on its own.
-    final inside = side.width * (1 - strokeAlign);
-    final outside = side.width * (1 + strokeAlign);
-    if (inside == outside) return draw(side.width);
+    // Such a stroke is too wide for its ends, so they are drawn on their own too.
+    final ends =
+        side.isWhole || side.strokeCap == StrokeCap.butt ? null : _endsOf(line);
+    void drawEnds() {
+      if (ends == null) return;
+      canvas.drawPath(ends, paint..style = PaintingStyle.fill);
+      paint.style = PaintingStyle.stroke;
+    }
+
     // The corners of a stroke can be four times as far away as its edge.
-    final area = path.getBounds().inflate(outside * 2);
+    final area = whole.getBounds().inflate(outside * 2 + side.width);
     final hasBoth = inside > 0 && outside > 0;
-    if (hasBoth) {
-      // The background would shine through where they meet, so a thin stroke
-      // covers this. All of them together look like one.
+    final hasLayer = hasBoth || ends != null;
+    if (hasLayer) {
+      // Nothing of a border must be seen twice where its parts overlap.
       canvas.saveLayer(area, Paint());
       paint.blendMode = BlendMode.src;
-      draw(min(2, min(inside, outside)));
     }
-    if (inside > 0) {
+    // The background would shine through where both sides meet.
+    if (hasBoth) draw(min(2, min(inside, outside)));
+    void drawIn(Path clip, double width) {
       canvas
         ..save()
-        ..clipPath(path);
-      draw(inside);
+        ..clipPath(clip);
+      draw(width);
+      if (!hasBoth) drawEnds();
       canvas.restore();
     }
+
+    if (inside > 0) drawIn(whole, inside);
     if (outside > 0) {
-      canvas
-        ..save()
-        ..clipPath(Path()
-          ..fillType = PathFillType.evenOdd
-          ..addRect(area)
-          ..addPath(path, Offset.zero));
-      draw(outside);
-      canvas.restore();
+      drawIn(
+          Path()
+            ..fillType = PathFillType.evenOdd
+            ..addRect(area)
+            ..addPath(whole, Offset.zero),
+          outside);
     }
-    if (hasBoth) canvas.restore();
+    if (hasBoth) drawEnds();
+    if (hasLayer) canvas.restore();
+  }
+
+  /// The part of the [whole] outline that the border is drawn along, if any.
+  Path? _partOf(Path whole) {
+    final metric = whole.computeMetrics().firstOrNull;
+    final DynamicBorderSide(:beginFraction, :endFraction, :shiftFraction) =
+        side;
+    if (metric == null || beginFraction == endFraction) return null;
+    final length = metric.length;
+    final begin =
+        (min(beginFraction, endFraction) + shiftFraction) % 1 * length;
+    final end = begin + (endFraction - beginFraction).abs() * length;
+    final part = metric.extractPath(begin, min(end, length));
+    // It can go on after the point where the outline starts.
+    if (end > length) {
+      part.extendWithPath(metric.extractPath(0, end - length), Offset.zero);
+    }
+    return part;
+  }
+
+  /// What the border has at both ends of a [line].
+  Path _endsOf(Path line) {
+    final ends = Path();
+    final metric = line.computeMetrics().firstOrNull;
+    if (metric == null) return ends;
+    final radius = side.width / 2;
+    for (final offset in [0.0, metric.length]) {
+      final Tangent(:position, vector: way) =
+          metric.getTangentForOffset(offset)!;
+      final outside = Offset(way.dy, -way.dx) * (outer.signedArea < 0 ? -1 : 1);
+      final center = position + outside * (radius * side.strokeAlign);
+      if (side.strokeCap == StrokeCap.round) {
+        ends.addOval(Rect.fromCircle(center: center, radius: radius));
+      } else {
+        final a = (way + outside) * radius, b = (way - outside) * radius;
+        ends.addPolygon([center + a, center + b, center - a, center - b], true);
+      }
+    }
+    return ends;
   }
 
   void _paintFills(Canvas canvas, Rect rect, TextDirection? textDirection,
       Outline inner, List<BorderFill?> fills) {
-    final outer = edge ?? this.outer;
+    final outer = outerEdge ?? this.outer;
     void draw(Path path, BorderFill fill) {
       final (color, gradient) = fill;
       if (color.a == 0) return;
@@ -490,7 +559,7 @@ class ShapeOutline {
     // One piece for all segments next to each other that look the same.
     for (int from = first; from < first + n;) {
       int to = from + 1;
-      while (to < first + n && fills[to % n] == fills[from % n]) {
+      while (fills[to % n] == fills[from % n]) {
         to++;
       }
       final fill = fills[from % n];

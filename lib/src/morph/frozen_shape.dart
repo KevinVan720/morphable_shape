@@ -10,6 +10,7 @@ import 'package:morphable_shape/src/shape_borders/morph.dart';
 class FrozenShape extends ShapeBorder {
   FrozenShape._(MorphShapeBorder morph)
       : _looks = _Looks(morph),
+        side = morph.side,
         dimensions = morph.dimensions,
         relative = relativeOf(morph);
 
@@ -36,6 +37,8 @@ class FrozenShape extends ShapeBorder {
 
   final _Looks _looks;
 
+  final BorderSide side;
+
   /// A shape of this package that has the same nodes, if there is one.
   final MorphableShapeBorder? relative;
 
@@ -51,10 +54,8 @@ class FrozenShape extends ShapeBorder {
       ShapeOutline.of(this, rect.size, textDirection).toPath(rect.topLeft);
 
   @override
-  Path getInnerPath(Rect rect, {TextDirection? textDirection}) {
-    final outline = ShapeOutline.of(this, rect.size, textDirection);
-    return outline.inner?.toPath(rect.topLeft) ?? outline.toPath(rect.topLeft);
-  }
+  Path getInnerPath(Rect rect, {TextDirection? textDirection}) =>
+      ShapeOutline.of(this, rect.size, textDirection).toInnerPath(rect.topLeft);
 
   @override
   void paint(Canvas canvas, Rect rect, {TextDirection? textDirection}) =>

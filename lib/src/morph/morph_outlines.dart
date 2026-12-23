@@ -10,18 +10,27 @@ import 'package:morphable_shape/src/morph/outline.dart';
 import 'package:morphable_shape/src/morph/outline_match.dart';
 import 'package:morphable_shape/src/morph/ruler.dart';
 import 'package:morphable_shape/src/morph/shape_outline.dart';
+import 'package:morphable_shape/src/shape_borders/morph.dart';
 import 'package:morphable_shape/src/ui_data_classes/dynamic_border_side.dart';
 import 'package:morphable_shape/src/utils/lerp_gradient.dart';
 
 /// The outlines of two shapes in one size, cut into the same number of pieces.
 class MorphOutlines {
-  MorphOutlines._(this.size, OutlineMatch match, this._begin, this._end)
+  factory MorphOutlines._(
+      Size size, OutlineMatch match, ShapeOutline begin, ShapeOutline end) {
+    final hasEdges = begin.innerEdge != null || end.innerEdge != null;
+    return MorphOutlines._withEdges(size, match,
+        hasEdges ? begin.withEdges() : begin, hasEdges ? end.withEdges() : end);
+  }
+
+  MorphOutlines._withEdges(
+      this.size, OutlineMatch match, this._begin, this._end)
       : _outer =
             _Morphing(match.begin.cut(_begin.outer), match.end.cut(_end.outer)),
-        _edge = _between(match, _begin, _end, (shape) => shape.edge),
-        _inner = _between(match, _begin, _end, (shape) => shape.inner),
-        _beginStart = _placeIn(match.begin, _begin.start),
-        _endStart = _placeIn(match.end, _end.start),
+        _outerEdge = _between(match, _begin, _end, (shape) => shape.outerEdge),
+        _innerEdge = _between(match, _begin, _end, (shape) => shape.innerEdge),
+        _beginStart = match.begin.pieceAt(_begin.start.$1, _begin.start.$2),
+        _endStart = match.end.pieceAt(_end.start.$1, _end.start.$2),
         _beginFills = _begin.fills == null
             ? null
             : [
@@ -44,26 +53,32 @@ class MorphOutlines {
         match.begin.cut(a ?? begin.outer), match.end.cut(b ?? end.outer));
   }
 
-  static (int, double)? _placeIn(OutlineCuts cuts, (int, double)? place) =>
-      place == null ? null : cuts.pieceAt(place.$1, place.$2);
-
   final Size size;
   final ShapeOutline _begin, _end;
   final _Morphing _outer;
-  final _Morphing? _edge, _inner;
-  final (int, double)? _beginStart, _endStart;
+  final _Morphing? _outerEdge, _innerEdge;
+  final (int, double) _beginStart, _endStart;
   final List<BorderFill?>? _beginFills, _endFills;
 
-  ShapeOutline _at(double t) {
+  /// The shape at [t]. If it has its [ownSide], that takes the place of all other
+  /// borders.
+  ShapeOutline _at(double t, BorderSide? ownSide) {
     final outer = _outer.at(t);
+    final side = ownSide == null
+        ? DynamicBorderSide.lerp(_begin.side, _end.side, t)
+        : DynamicBorderSide.fromBorderSide(ownSide);
+    final start = side.isWhole ? (0, 0.0) : _startAt(t, outer);
+    if (ownSide != null) {
+      return ShapeOutline(outer,
+          others: _othersAt(t), side: side, start: start);
+    }
     return ShapeOutline(
       outer,
       others: _othersAt(t),
-      side: DynamicBorderSide.lerp(_begin.side, _end.side, t),
-      strokeAlign: _strokeAlignAt(t),
-      start: _startAt(t, outer),
-      edge: _edge?.at(t),
-      inner: _inner?.at(t),
+      side: side,
+      start: start,
+      outerEdge: _outerEdge?.at(t),
+      innerEdge: _innerEdge?.at(t),
       fills: _fillsAt(t),
       ownBorders: [
         for (final (shape, opacity) in _begin.ownBorders)
@@ -104,33 +119,22 @@ class MorphOutlines {
   }();
 
   /// The start of a border moves along the outline, the shorter way around.
-  (int, double)? _startAt(double t, Outline outline) {
-    final begin = _beginStart, end = _endStart;
-    if (begin == null || end == null) return begin ?? end;
+  (int, double) _startAt(double t, Outline outline) {
+    // If only one of both borders has a start, it stays there.
+    if (_begin.side.isWhole != _end.side.isWhole) {
+      return _begin.side.isWhole ? _endStart : _beginStart;
+    }
     final ruler = Ruler(outline);
-    final from = ruler.shareAt(begin.$1, begin.$2);
-    final way = ruler.shareAt(end.$1, end.$2) - from;
+    final from = ruler.shareAt(_beginStart.$1, _beginStart.$2);
+    final way = ruler.shareAt(_endStart.$1, _endStart.$2) - from;
     return ruler.locate((from + (way - way.roundToDouble()) * t) % 1.0);
-  }
-
-  double _strokeAlignAt(double t) {
-    // A border that fades in is where it will be.
-    if (_begin.side.style == BorderStyle.none) return _end.strokeAlign;
-    if (_end.side.style == BorderStyle.none) return _begin.strokeAlign;
-    return (_begin.strokeAlign + (_end.strokeAlign - _begin.strokeAlign) * t)
-        .clamp(-1, 1);
   }
 
   List<BorderFill?>? _fillsAt(double t) {
     final begin = _beginFills, end = _endFills;
     if (begin == null && end == null) return null;
-    // A border that becomes a line gets its color.
-    BorderFill? line(DynamicBorderSide side) =>
-        side.style == BorderStyle.none ? null : (side.color, side.gradient);
     return [
-      for (int i = 0; i < _outer.length; i++)
-        _lerpFill(
-            begin?[i] ?? line(_begin.side), end?[i] ?? line(_end.side), t),
+      for (int i = 0; i < _outer.length; i++) _lerpFill(begin?[i], end?[i], t),
     ];
   }
 
@@ -150,17 +154,20 @@ class MorphOutlines {
         fill.$2,
       );
 
-  /// The outline on the way from [begin] to [end] in the given [size].
+  /// The outline of a shape that is on the way to another one, in a [size].
   ///
   /// Everything that takes long is kept for the next frames, and for other
   /// widgets with the same shapes.
-  static ShapeOutline of(ShapeBorder begin, ShapeBorder end, double t,
-      Size size, TextDirection? textDirection) {
+  static ShapeOutline of(
+      MorphShapeBorder shape, Size size, TextDirection? textDirection) {
+    final MorphShapeBorder(:begin, :end, :t) = shape;
     final key = _Shapes(begin, end, textDirection);
     final morph = _cache.remove(key) ?? _Morph(key);
     _cache[key] = morph..lastUse = ++_uses;
     _forgetOld();
-    return morph.outlinesIn(size)._at(morph.shapes.begin == begin ? t : 1 - t);
+    return morph
+        .outlinesIn(size)
+        ._at(morph.shapes.begin == begin ? t : 1 - t, ownSideOf(shape));
   }
 
   /// The morph that was not used for the longest time is the first one.
