@@ -23,7 +23,7 @@ class RoundedRectangleShapeBorder extends MorphableShapeBorder {
   ///
   /// The [size] of the box is only needed for a file of version 2 with a
   /// percentage.
-  factory RoundedRectangleShapeBorder.fromJson(Map<String, dynamic> map,
+  factory RoundedRectangleShapeBorder.fromJson(Map<dynamic, dynamic> map,
       {Size? size}) {
     final saved = SavedShape(map, size);
     final shape = const RoundedRectangleShapeBorder()
@@ -32,8 +32,9 @@ class RoundedRectangleShapeBorder extends MorphableShapeBorder {
     if (side != null) return shape.copyWith(side: side);
     final sides = saved.read<Map<dynamic, dynamic>>('borderSides');
     return shape.copyWith(
-        borderSides:
-            sides == null ? null : RectangleBorderSides.fromJson(sides));
+        borderSides: sides == null
+            ? null
+            : RectangleBorderSides.fromJson(sides, size: size));
   }
 
   /// How large each corner is.
@@ -140,6 +141,7 @@ class RoundedRectangleShapeBorder extends MorphableShapeBorder {
   bool operator ==(Object other) =>
       identical(this, other) ||
       other is RoundedRectangleShapeBorder &&
+          other.runtimeType == runtimeType &&
           other.side == side &&
           other.borderRadius == borderRadius &&
           other.borderSides == borderSides;
@@ -163,12 +165,16 @@ DynamicPath insideOfBorderSides(RoundedRectangleShapeBorder shape,
     if (left + right > 0) rect.width / (left + right),
     if (top + bottom > 0) rect.height / (top + bottom),
   ].reduce(min);
+  final corner = Offset(left, top) * fit;
   Radius inside(Radius radius, double x, double y) =>
       Radius.elliptical(max(0, radius.x - x * fit), max(0, radius.y - y * fit));
   return RoundedRectangleShapeBorder._pathOf(
     fitCorners(
-      Rect.fromLTRB(left * fit, top * fit, rect.width - right * fit,
-          rect.height - bottom * fit),
+      Rect.fromLTRB(
+          corner.dx,
+          corner.dy,
+          max(corner.dx, rect.width - right * fit),
+          max(corner.dy, rect.height - bottom * fit)),
       BorderRadius.only(
         topLeft: inside(box.tlRadius, left, top),
         topRight: inside(box.trRadius, right, top),

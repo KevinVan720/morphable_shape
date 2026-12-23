@@ -39,13 +39,23 @@ import 'package:morphable_shape/src/utils/scaled_side.dart';
 ///
 ///   @override
 ///   Map<String, dynamic> toJson() => {'type': 'House'};
+///
+///   @override
+///   bool operator ==(Object other) =>
+///       other is HouseShapeBorder && other.side == side;
+///
+///   @override
+///   int get hashCode => side.hashCode;
 /// }
 /// ```
 ///
-/// A shape that has more than a [side] also needs `==` and [hashCode]: a new
-/// shape that isn't equal to the one before starts an animation. If it draws
-/// something that isn't a border, extend [OutlinedBorder] instead. It still
-/// morphs into the shapes of this package, but what it draws fades.
+/// With `==`, a widget knows that a new shape is the same as the one before, and
+/// doesn't start an animation. So it has to compare everything that the shape
+/// has. The outline must not depend on anything else, because it is kept.
+///
+/// If a shape draws something that isn't a border, extend [OutlinedBorder]
+/// instead. It still morphs into the shapes of this package, but what it draws
+/// fades.
 abstract class MorphableShapeBorder extends OutlinedBorder {
   /// Creates a shape with a border along its outline. This can also be a
   /// [DynamicBorderSide].
@@ -97,16 +107,6 @@ abstract class MorphableShapeBorder extends OutlinedBorder {
   @override
   ShapeBorder? lerpTo(ShapeBorder? b, double t) =>
       b == null ? super.lerpTo(b, t) : MorphShapeBorder.lerp(this, b, t);
-
-  @override
-  bool operator ==(Object other) =>
-      identical(this, other) ||
-      other is MorphableShapeBorder &&
-          other.runtimeType == runtimeType &&
-          other.side == side;
-
-  @override
-  int get hashCode => Object.hash(runtimeType, side);
 
   @override
   String toString() =>

@@ -123,17 +123,27 @@ void main() {
 
       final fromNull =
           MorphableShapeBorderTween(end: const CircleShapeBorder());
-      expect(boundsOf(fromNull.lerp(0)!, rect), rectCloseTo(rect));
-      expect(fromNull.lerp(1)!.getOuterPath(rect).contains(const Offset(3, 3)),
+      expect(boundsOf(fromNull.transform(0)!, rect), rectCloseTo(rect));
+      expect(
+          fromNull
+              .transform(1)!
+              .getOuterPath(rect)
+              .contains(const Offset(3, 3)),
           isFalse);
-      expect(fromNull.lerp(0)!.getOuterPath(rect).contains(const Offset(3, 3)),
+      expect(
+          fromNull
+              .transform(0)!
+              .getOuterPath(rect)
+              .contains(const Offset(3, 3)),
           isTrue);
 
       final toNull =
           MorphableShapeBorderTween(begin: const CircleShapeBorder());
-      expect(toNull.lerp(0)!.getOuterPath(rect).contains(const Offset(3, 3)),
+      expect(
+          toNull.transform(0)!.getOuterPath(rect).contains(const Offset(3, 3)),
           isFalse);
-      expect(toNull.lerp(1)!.getOuterPath(rect).contains(const Offset(3, 3)),
+      expect(
+          toNull.transform(1)!.getOuterPath(rect).contains(const Offset(3, 3)),
           isTrue);
     });
 

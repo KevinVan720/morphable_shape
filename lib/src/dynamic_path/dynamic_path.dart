@@ -12,7 +12,7 @@ class DynamicNode {
   DynamicNode({required this.position, this.prev, this.next});
 
   /// Reads what [toJson] has saved.
-  DynamicNode.fromJson(Map<String, dynamic> map)
+  DynamicNode.fromJson(Map<dynamic, dynamic> map)
       : position = _offset(map['pos']) ?? Offset.zero,
         prev = _offset(map['prev']),
         next = _offset(map['next']);
@@ -52,12 +52,15 @@ class DynamicPath {
     if (!size.isEmpty) {
       final tolerance = max(size.shortestSide * boxBoundingTolerance, 1e-6);
       final box = (Offset.zero & size).inflate(tolerance);
+      for (final node in nodes) {
+        if (!box.contains(node.position)) {
+          _moveTo(node, node.position.clampTo(size));
+        }
+      }
       for (int i = 0; i < 20; i++) {
-        final outside = nodes.indexWhere((node) => [
-              node.position,
-              node.prev,
-              node.next
-            ].nonNulls.any((point) => !box.contains(point)));
+        final outside = nodes.indexWhere((node) => [node.prev, node.next]
+            .nonNulls
+            .any((point) => !box.contains(point)));
         if (outside == -1) break;
         final prev = nodes[outside].prev;
         _split(prev != null && !box.contains(prev)
@@ -66,19 +69,15 @@ class DynamicPath {
       }
     }
     for (final node in nodes) {
-      final position = node.position;
-      _moveTo(node, position.clampTo(size));
-      node.position = node.position.round(defaultPointPrecision);
-      node.prev = node.prev?.round(defaultPointPrecision);
-      node.next = node.next?.round(defaultPointPrecision);
+      _moveTo(node, node.position.clampTo(size));
     }
   }
 
   /// How far a point can be outside of the box, as a share of its shorter side.
-  static double boxBoundingTolerance = 0.001;
+  static const double boxBoundingTolerance = 0.001;
 
   /// The number of decimals of all points.
-  static int defaultPointPrecision = 3;
+  static const int defaultPointPrecision = 3;
 
   /// The size of the box.
   Size size;
@@ -114,10 +113,13 @@ class DynamicPath {
 
   /// Moves a node to a [position], and its control points with it.
   void _moveTo(DynamicNode node, Offset position) {
-    final way = (position - node.position).round(defaultPointPrecision);
-    node.position = position;
-    node.prev = node.prev == null ? null : (node.prev! + way).clampTo(size);
-    node.next = node.next == null ? null : (node.next! + way).clampTo(size);
+    final way = position - node.position;
+    Offset? moved(Offset? control) => control == null
+        ? null
+        : (control + way).clampTo(size).round(defaultPointPrecision);
+    node.position = position.round(defaultPointPrecision);
+    node.prev = moved(node.prev);
+    node.next = moved(node.next);
   }
 
   /// Joins nodes that are in the same place.
@@ -146,9 +148,9 @@ class DynamicPath {
     final x = size.width == 0 ? 1.0 : newSize.width / size.width;
     final y = size.height == 0 ? 1.0 : newSize.height / size.height;
     for (final node in nodes) {
-      node.position = node.position.scale(x, y);
-      node.prev = node.prev?.scale(x, y);
-      node.next = node.next?.scale(x, y);
+      node.position = node.position.scale(x, y).round(defaultPointPrecision);
+      node.prev = node.prev?.scale(x, y).round(defaultPointPrecision);
+      node.next = node.next?.scale(x, y).round(defaultPointPrecision);
     }
     size = newSize;
   }
@@ -176,7 +178,7 @@ class DynamicPath {
 
   /// Moves one control point of a node, as far as the box allows.
   void moveNodeControlTo(int index, bool prev, Offset offset) {
-    final control = offset.round(defaultPointPrecision).clampTo(size);
+    final control = offset.clampTo(size).round(defaultPointPrecision);
     prev ? nodes[index].prev = control : nodes[index].next = control;
   }
 

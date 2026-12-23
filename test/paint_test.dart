@@ -366,6 +366,62 @@ void main() {
       expect(await colors(-10, edges), everyElement(green));
     });
 
+    testWidgets('an inner shadow is as strong as the one of a blurred edge',
+        (tester) async {
+      debugDisableShadows = false;
+      addTearDown(() => debugDisableShadows = true);
+      const key = ValueKey('blur');
+      const length = 200;
+      for (final radius in const [4.0, 20.0, 40.0]) {
+        await pumpCentered(
+          tester,
+          RepaintBoundary(
+            key: key,
+            child: DecoratedShadowedShape(
+              shape: const RectangleShapeBorder(),
+              insetShadows: [BoxShadow(color: red, blurRadius: radius)],
+              child: const SizedBox.square(dimension: 1.0 * length),
+            ),
+          ),
+        );
+        final image = await imageOf(tester, key);
+        final bytes = (await tester.runAsync(() => image.toByteData()))!;
+        double opacityAt(int x) =>
+            bytes.getUint8((length ~/ 2 * length + x) * 4 + 3) / 255;
+        // Half of a blurred edge is outside, and the middle of the first pixel is
+        // half a pixel inside.
+        final sigma = BoxShadow(blurRadius: radius).blurSigma;
+        expect(opacityAt(0), closeTo(0.5 - 0.2 / sigma, 0.03),
+            reason: '$radius');
+        expect(opacityAt(length ~/ 2), lessThan(0.02), reason: '$radius');
+      }
+      debugDisableShadows = true;
+    });
+
+    testWidgets('an inner shadow of an outline that Flutter cannot cut out',
+        (tester) async {
+      const box = Rect.fromLTWH(0, 0, 100, 60);
+      Path outline(Rect rect) => Path()
+        ..cubicTo(50, 60, 10, 0, 50, 60)
+        ..cubicTo(70, 30, 100, 60, 0, 40)
+        ..close();
+      if (!kIsWeb) {
+        expect(
+            () => Path.combine(PathOperation.difference,
+                Path()..addRect(box.inflate(8)), outline(box)),
+            throwsStateError);
+      }
+      await pumpCentered(
+        tester,
+        DecoratedShadowedShape(
+          shape: UnknownShape(outline),
+          insetShadows: const [BoxShadow(blurRadius: 4)],
+          child: SizedBox.fromSize(size: box.size),
+        ),
+      );
+      expect(tester.takeException(), isNull);
+    });
+
     testWidgets('Material and ClipPath accept the shapes', (tester) async {
       for (final shape in sampleShapes().values) {
         await tester.pumpWidget(MaterialApp(

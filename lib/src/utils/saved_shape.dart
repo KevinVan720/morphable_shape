@@ -34,7 +34,12 @@ class SavedShape {
 
   double? number(String key) => read<num>(key)?.toDouble();
 
-  int? integer(String key) => read<num>(key)?.toInt();
+  /// How many sides or corners a shape has.
+  int? count(String key) => switch (read<num>(key)) {
+        final number? when number >= 3 && number.isFinite =>
+          min(number, 1000).toInt(),
+        _ => null,
+      };
 
   CornerStyle? cornerStyle(String key) => named(key, CornerStyle.values);
 
@@ -59,32 +64,38 @@ class SavedShape {
   double? fraction(String key, LengthOf whole) =>
       _sizeOf(_map[key], whole, inPixels: false)?.clamp(0, 1);
 
+  /// A position as a fraction of the way, and a number of pixels after that. It is
+  /// null if it depends on the size of the box in another way.
+  (double, double)? position(String key) {
+    double fraction = 0, pixels = 0;
+    bool add(Object? saved) {
+      if (saved is List) return saved.every(add);
+      final size = _parseSize(saved);
+      if (size == null) return false;
+      final (value, isFraction) = size;
+      isFraction ? fraction += value : pixels += value;
+      return true;
+    }
+
+    return add(_map[key]) ? (fraction, pixels) : null;
+  }
+
   double? _sizeOf(Object? saved, LengthOf whole, {required bool inPixels}) {
     double? sizeOf(Object? saved) => _sizeOf(saved, whole, inPixels: inPixels);
 
-    double convert(double value, {required bool isInPixels}) {
-      if (isInPixels == inPixels || value == 0) return value;
-      assert(
-          _size != null,
-          'The size of the box is needed to read this shape, because it was '
-          'saved with a percentage. For example: '
-          'parseMorphableShapeBorder(json, size: const Size(200, 100))');
-      final length = whole(_size ?? const Size.square(100));
-      return inPixels ? value * length : value / max(1, length);
-    }
-
     switch (saved) {
-      case num():
-        return convert(saved.toDouble(), isInPixels: true);
-      case String():
-        final parts = _sizeWithUnit.firstMatch(saved.trim())!;
-        if (parts[2] == '%') {
-          final fraction = double.tryParse('${parts[1]}e-2');
-          return fraction == null ? null : convert(fraction, isInPixels: false);
-        }
-        // Units of the screen, such as "vw", were always read as pixels.
-        final value = double.tryParse(parts[1]!);
-        return value == null ? null : convert(value, isInPixels: true);
+      case num() || String():
+        final size = _parseSize(saved);
+        if (size == null) return null;
+        final (value, isFraction) = size;
+        if (isFraction != inPixels || value == 0) return value;
+        assert(
+            _size != null,
+            'The size of the box is needed to read this shape, because it was '
+            'saved with a percentage. For example: '
+            'parseMorphableShapeBorder(json, size: const Size(200, 100))');
+        final length = whole(_size ?? const Size.square(100));
+        return inPixels ? value * length : value / max(1, length);
       case List():
         return saved
             .map(sizeOf)
@@ -97,6 +108,22 @@ class SavedShape {
       default:
         return null;
     }
+  }
+
+  /// A number, and whether it is a fraction. Otherwise, it is in pixels.
+  static (double, bool)? _parseSize(Object? saved) {
+    final text = switch (saved) {
+      num() => '$saved',
+      String() => saved.trim(),
+      _ => '',
+    };
+    final parts = _sizeWithUnit.firstMatch(text)!;
+    final value = double.tryParse(parts[1]!);
+    if (value == null || !value.isFinite) return null;
+    // Units of the screen, such as "vw", were always read as pixels.
+    if (parts[2] != '%') return (value, false);
+    // This has the same digits, but 7 / 100 can have more of them.
+    return (double.tryParse('${parts[1]}e-2') ?? value / 100, true);
   }
 
   static final RegExp _sizeWithUnit =
@@ -203,6 +230,11 @@ class SavedShape {
 /// A number of pixels.
 String pixelsToJson(double pixels) => '${pixels}px';
 
+/// A position after a [fraction] of the way and a number of [pixels].
+Object positionToJson(double fraction, double pixels) => pixels == 0
+    ? fractionToJson(fraction)
+    : [fractionToJson(fraction), pixelsToJson(pixels)];
+
 /// A fraction from 0 to 1 as a percentage.
 ///
 /// It has exactly the same digits, but 0.07 * 100 is 7.000000000000001.
@@ -216,17 +248,16 @@ String fractionToJson(double fraction) {
 Map<String, dynamic> cornersToJson(BorderRadiusGeometry corners) {
   Map<String, dynamic> radius(Radius radius) =>
       {'x': pixelsToJson(radius.x), 'y': pixelsToJson(radius.y)};
-  if (corners is BorderRadiusDirectional) {
-    return {
+  final BorderRadius(:topLeft, :topRight, :bottomLeft, :bottomRight) =
+      corners.resolve(TextDirection.ltr);
+  return {
+    if (corners is BorderRadiusDirectional) ...{
       'topStart': radius(corners.topStart),
       'topEnd': radius(corners.topEnd),
       'bottomStart': radius(corners.bottomStart),
       'bottomEnd': radius(corners.bottomEnd),
-    };
-  }
-  final BorderRadius(:topLeft, :topRight, :bottomLeft, :bottomRight) =
-      corners.resolve(TextDirection.ltr);
-  return {
+    },
+    // Version 2 only knows these.
     'topLeft': radius(topLeft),
     'topRight': radius(topRight),
     'bottomLeft': radius(bottomLeft),
@@ -238,11 +269,13 @@ Map<String, dynamic> cornersToJson(BorderRadiusGeometry corners) {
 Map<String, dynamic> pointToJson(AlignmentGeometry point) {
   String at(double alignment) =>
       fractionToJson(_round((alignment + 1) / 2).clamp(0, 1));
-  if (point is AlignmentDirectional) {
-    return {'start': at(point.start), 'dy': at(point.y)};
-  }
   final Alignment(:x, :y) = point.resolve(TextDirection.ltr);
-  return {'dx': at(x), 'dy': at(y)};
+  return {
+    if (point is AlignmentDirectional) 'start': at(point.start),
+    // Version 2 only knows these.
+    'dx': at(x),
+    'dy': at(y),
+  };
 }
 
 Map<String, dynamic> sideToJson(BorderSide side) =>

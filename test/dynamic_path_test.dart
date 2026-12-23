@@ -86,6 +86,36 @@ void main() {
       expect(middle.dx, inInclusiveRange(30, 70));
     });
 
+    test('splits a curve, no matter how many nodes are out of bounds', () {
+      final path = DynamicPath(size: const Size(100, 100), nodes: [
+        DynamicNode(position: const Offset(-40, 0)),
+        DynamicNode(position: const Offset(0, 50), next: const Offset(0, -60)),
+        DynamicNode(
+            position: const Offset(100, 50), prev: const Offset(100, -60)),
+        DynamicNode(position: const Offset(150, 300)),
+      ]);
+      expect(path.nodes.length, greaterThan(4));
+      expect(path.nodes.first.position, Offset.zero);
+      expect(path.nodes.last.position, const Offset(100, 100));
+      expectNodesWithin(path, const Rect.fromLTWH(0, 0, 100, 100));
+    });
+
+    test('moves nodes into its size before it splits their curves', () {
+      final path = DynamicPath(size: const Size(100, 100), nodes: [
+        DynamicNode(position: Offset.zero),
+        DynamicNode(position: const Offset(100, 0)),
+        DynamicNode(
+            position: const Offset(150, 140),
+            prev: const Offset(150, 110),
+            next: const Offset(120, 140)),
+        DynamicNode(position: const Offset(0, 100)),
+      ]);
+      expect(path.nodes, hasLength(4));
+      expect(path.nodes[2].position, const Offset(100, 100));
+      expect(path.nodes[2].prev, const Offset(100, 70));
+      expect(path.nodes[2].next, const Offset(70, 100));
+    });
+
     test('does not split a curve because of a rounding error', () {
       DynamicPath withControlAt(double x) =>
           DynamicPath(size: const Size(100, 100), nodes: [
@@ -277,6 +307,21 @@ void main() {
       final path = samplePath();
       final copy = parseDynamicPath(path.toJson())!;
       expect(copy.toJson(), path.toJson());
+    });
+
+    test('is the same after saving it, no matter how it was changed', () {
+      for (final change in <void Function(DynamicPath path)>[
+        (path) => path.resize(const Size(57.09, 33.3)),
+        (path) => path.resize(const Size(1, 1)),
+        (path) => path.moveNodeTo(2, const Offset(100 / 3, 200 / 7)),
+        (path) => path.moveNodeBy(1, const Offset(-0.1 / 3, 0.7)),
+        (path) => path.moveNodeControlTo(1, false, const Offset(1 / 3, 2 / 3)),
+      ]) {
+        final path = samplePath();
+        change(path);
+        final shape = PathShapeBorder(path: path);
+        expect(PathShapeBorder.fromJson(shape.toJson()), shape);
+      }
     });
   });
 

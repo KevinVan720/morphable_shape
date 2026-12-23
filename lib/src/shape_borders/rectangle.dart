@@ -24,7 +24,7 @@ class RectangleShapeBorder extends MorphableShapeBorder {
   ///
   /// The [size] of the box is only needed for a file of version 2 with a
   /// percentage.
-  factory RectangleShapeBorder.fromJson(Map<String, dynamic> map,
+  factory RectangleShapeBorder.fromJson(Map<dynamic, dynamic> map,
       {Size? size}) {
     final saved = SavedShape(map, size);
     final shape = const RectangleShapeBorder().copyWith(
@@ -137,6 +137,7 @@ class RectangleShapeBorder extends MorphableShapeBorder {
   bool operator ==(Object other) =>
       identical(this, other) ||
       other is RectangleShapeBorder &&
+          other.runtimeType == runtimeType &&
           other.side == side &&
           other.borderRadius == borderRadius &&
           other.cornerStyles == cornerStyles;

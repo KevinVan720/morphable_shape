@@ -63,6 +63,7 @@ class RectangleCornerStyles {
   bool operator ==(Object other) =>
       identical(this, other) ||
       other is RectangleCornerStyles &&
+          other.runtimeType == runtimeType &&
           other.topLeft == topLeft &&
           other.bottomLeft == bottomLeft &&
           other.topRight == topRight &&
@@ -74,8 +75,9 @@ class RectangleCornerStyles {
 
 /// Four different borders, one for each side of a box.
 ///
-/// They are always drawn inside of the box, no matter what their `strokeAlign`
-/// is. Those that are a [DynamicBorderSide] can have a gradient.
+/// They are always drawn inside of the box and all the way along their side, no
+/// matter what their `strokeAlign` is. Those that are a [DynamicBorderSide] can
+/// have a gradient. A border with a width of 0 is not drawn.
 @immutable
 class RectangleBorderSides {
   /// Sides with different borders. Those that are left out have none.
@@ -104,9 +106,13 @@ class RectangleBorderSides {
         right = vertical;
 
   /// Reads what [toJson] has saved.
-  factory RectangleBorderSides.fromJson(Map<dynamic, dynamic> map) {
-    BorderSide? side(String key) =>
-        SavedShape(map).side(key, strokeAlign: BorderSide.strokeAlignInside);
+  ///
+  /// The [size] of the box is only needed for a file of version 2 with a border
+  /// that begins or ends after a number of pixels.
+  factory RectangleBorderSides.fromJson(Map<dynamic, dynamic> map,
+      {Size? size}) {
+    BorderSide? side(String key) => SavedShape(map, size)
+        .side(key, strokeAlign: BorderSide.strokeAlignInside);
     return const RectangleBorderSides.only().copyWith(
       top: side('top'),
       bottom: side('bottom'),
@@ -153,6 +159,7 @@ class RectangleBorderSides {
   bool operator ==(Object other) =>
       identical(this, other) ||
       other is RectangleBorderSides &&
+          other.runtimeType == runtimeType &&
           other.top == top &&
           other.bottom == bottom &&
           other.left == left &&

@@ -1,5 +1,6 @@
 import 'package:flutter/painting.dart';
 import 'package:morphable_shape/src/morph/frozen_shape.dart';
+import 'package:morphable_shape/src/morphable_shape_border.dart';
 import 'package:morphable_shape/src/shape_borders/arc.dart';
 import 'package:morphable_shape/src/shape_borders/arrow.dart';
 import 'package:morphable_shape/src/shape_borders/bubble.dart';
@@ -21,7 +22,8 @@ import 'package:morphable_shape/src/shape_borders/triangle.dart';
 bool isKnownShape(ShapeBorder shape) =>
     _knownTypes.contains(shape.runtimeType) ||
     // The oldest Flutter that is supported doesn't have this class yet.
-    '$shape'.startsWith('RoundedSuperellipseBorder(');
+    shape is! MorphableShapeBorder &&
+        '$shape'.startsWith('RoundedSuperellipseBorder(');
 
 const _knownTypes = {
   ArcShapeBorder,

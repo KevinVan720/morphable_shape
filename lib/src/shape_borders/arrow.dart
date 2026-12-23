@@ -24,7 +24,7 @@ class ArrowShapeBorder extends MorphableShapeBorder {
   ///
   /// The [size] of the box is only needed for a file of version 2 with a size in
   /// pixels.
-  factory ArrowShapeBorder.fromJson(Map<String, dynamic> map, {Size? size}) {
+  factory ArrowShapeBorder.fromJson(Map<dynamic, dynamic> map, {Size? size}) {
     final saved = SavedShape(map, size);
     final box = const ArrowShapeBorder().copyWith(edge: saved.edge('side'));
     final shape = box.copyWith(
@@ -76,8 +76,9 @@ class ArrowShapeBorder extends MorphableShapeBorder {
   DynamicPath generateOuterDynamicPath(Rect rect,
       {TextDirection? textDirection}) {
     final width = edge.lengthIn(rect.size), length = edge.depthIn(rect.size);
-    final head = length * arrowHeightFraction;
-    final left = width * (1 - tailWidthFraction) / 2, right = width - left;
+    final head = length * arrowHeightFraction.clamp(0.0, 1.0);
+    final left = width * (1 - tailWidthFraction.clamp(0.0, 1.0)) / 2;
+    final right = width - left;
     return DynamicPath(size: rect.size, nodes: [
       for (final (along, inside) in [
         (width / 2, 0.0),
@@ -96,6 +97,7 @@ class ArrowShapeBorder extends MorphableShapeBorder {
   bool operator ==(Object other) =>
       identical(this, other) ||
       other is ArrowShapeBorder &&
+          other.runtimeType == runtimeType &&
           other.side == side &&
           other.edge == edge &&
           other.arrowHeightFraction == arrowHeightFraction &&

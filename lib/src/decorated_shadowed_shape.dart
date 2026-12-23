@@ -7,6 +7,9 @@ import 'package:morphable_shape/src/ui_data_classes/shape_shadow.dart';
 ///
 /// Unlike a [ShapeDecoration], it can also have [insetShadows], and all shadows
 /// can have gradients.
+///
+/// Only the [child] and the [decoration] react to taps, and only inside of the
+/// shape.
 class DecoratedShadowedShape extends StatelessWidget {
   /// Creates a box with a shape. Without a [shape], it is a rectangle.
   const DecoratedShadowedShape({
@@ -46,7 +49,7 @@ class DecoratedShadowedShape extends StatelessWidget {
         // Nothing here may depend on what there is to draw, or the state of the
         // child would get lost.
         child: DecoratedBox(
-          decoration: decoration ?? const BoxDecoration(),
+          decoration: decoration ?? const _NoDecoration(),
           child: CustomPaint(
             painter: _InsetShadowPainter(
                 shape, textDirection, insetShadows ?? const []),
@@ -58,11 +61,31 @@ class DecoratedShadowedShape extends StatelessWidget {
   }
 }
 
+/// Draws nothing, and lets taps through.
+class _NoDecoration extends Decoration {
+  const _NoDecoration();
+
+  @override
+  bool hitTest(Size size, Offset position, {TextDirection? textDirection}) =>
+      false;
+
+  @override
+  BoxPainter createBoxPainter([VoidCallback? onChanged]) => _NoPainter();
+}
+
+class _NoPainter extends BoxPainter {
+  @override
+  void paint(Canvas canvas, Offset offset, ImageConfiguration configuration) {}
+}
+
 abstract class _ShapePainter extends CustomPainter {
   const _ShapePainter(this.shape, this.textDirection);
 
   final ShapeBorder shape;
   final TextDirection? textDirection;
+
+  @override
+  bool hitTest(Offset position) => false;
 
   Path pathIn(Rect rect) =>
       shape.getOuterPath(rect, textDirection: textDirection);
@@ -116,12 +139,25 @@ class _InsetShadowPainter extends _ShapePainter {
       // What the shadow leaves free. A large one leaves nothing.
       final rect = box.deflate(shadow.spreadRadius);
       final hole = rect.isEmpty ? Path() : pathIn(rect).shift(shadow.offset);
-      final path = Path.combine(PathOperation.difference,
-          Path()..addRect(box.inflate(shadow.blurRadius)), hole)
-        // Otherwise, the hole is filled on the web.
-        ..fillType = PathFillType.evenOdd;
-      canvas.drawPath(path, paintOf(shadow, rect.isEmpty ? box : rect));
+      final frame = Path()..addRect(box.inflate(2 * shadow.blurRadius));
+      canvas.drawPath(
+          _difference(frame, hole), paintOf(shadow, rect.isEmpty ? box : rect));
     }
+  }
+
+  static Path _difference(Path frame, Path hole) {
+    Path path;
+    try {
+      path = Path.combine(PathOperation.difference, frame, hole)
+        // In a browser, it only fails when the path is used.
+        ..getBounds();
+    } catch (_) {
+      // Flutter can't do this with every outline. This looks the same, unless a
+      // hole overlaps itself.
+      path = frame..addPath(hole, Offset.zero);
+    }
+    // On the web, combined paths have the wrong type.
+    return path..fillType = PathFillType.evenOdd;
   }
 
   @override

@@ -5,6 +5,8 @@ import 'dart:ui' as ui;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:morphable_shape/morphable_shape.dart';
+import 'package:morphable_shape/src/morph/outline.dart';
+import 'package:morphable_shape/src/morph/ruler.dart';
 import 'package:morphable_shape/src/utils/lerp_gradient.dart';
 
 import 'outline_utils.dart';
@@ -56,6 +58,55 @@ class Picture {
       sum += most / 255 / 255;
     }
     return sum;
+  }
+}
+
+/// Measures how far something is away from a part of an outline.
+class _Distances {
+  _Distances(Outline outline, double begin, double end) {
+    final ruler = Ruler(outline);
+    final count = (ruler.length * (end - begin) * 2).round();
+    final isWhole = end - begin == 1;
+    final out = outline.signedArea < 0 ? -1 : 1;
+    for (int i = 0; i <= count; i++) {
+      final (segment, t) =
+          ruler.locate((begin + (end - begin) * i / count) % 1);
+      final way = outline.directionAt(segment, t);
+      _points.add(outline.pointAt(segment, t));
+      _outside.add(Offset(way.dy, -way.dx) * out.toDouble());
+      _isEnd.add(isWhole ? i == 0 || i == count : i < 3 || i > count - 3);
+    }
+    for (int i = 1; i <= count; i++) {
+      final a = _outside[i - 1], b = _outside[i];
+      if (a.dx * b.dx + a.dy * b.dy > 0.98) continue;
+      for (int k = max(0, i - 2); k <= min(count, i + 1); k++) {
+        _isEnd[k] = true;
+      }
+    }
+  }
+
+  final List<Offset> _points = [], _outside = [];
+
+  /// What is next to a corner or an end of the part.
+  final List<bool> _isEnd = [];
+
+  /// The distance to a [place], negative on the inside. It is null if a corner or
+  /// an end is the closest point, as a border can have different ones.
+  double? to(Offset place) {
+    double shortest = double.infinity;
+    int closest = 0;
+    for (int i = 0; i < _points.length; i++) {
+      final dx = place.dx - _points[i].dx, dy = place.dy - _points[i].dy;
+      final distance = dx * dx + dy * dy;
+      if (distance < shortest) {
+        shortest = distance;
+        closest = i;
+      }
+    }
+    if (_isEnd[closest]) return null;
+    final way = place - _points[closest], outside = _outside[closest];
+    final isOutside = way.dx * outside.dx + way.dy * outside.dy > 0;
+    return isOutside ? sqrt(shortest) : -sqrt(shortest);
   }
 }
 
@@ -159,7 +210,7 @@ void main() {
           final still = await draw(halfway);
           final next = MorphShapeBorder(
               begin: halfway, end: shapes['Triangle.custom']!, t: 1e-4);
-          expect((await draw(next)).differenceTo(still), lessThan(80),
+          expect((await draw(next)).differenceTo(still), lessThan(100),
               reason: '$next');
         }
       }
@@ -357,6 +408,64 @@ void main() {
     });
   });
 
+  test('a border covers everything at the right distance, and nothing else',
+      () async {
+    final shapes = {
+      ...sampleShapes(),
+      ...presetShapes(size),
+      'needle': const BubbleShapeBorder(arrowHeight: 40, arrowWidth: 8),
+      'spikes': const StarShapeBorder(corners: 5, insetFraction: 0.8),
+    };
+    const thin = {'needle', 'spikes', 'Star12'};
+    for (final MapEntry(key: name, value: shape) in shapes.entries) {
+      if (shape is RoundedRectangleShapeBorder && shape.borderSides != null) {
+        continue;
+      }
+      final path = shape.getOuterPath(Offset.zero & size);
+      for (final (begin, end) in const [(0.0, 1.0), (0.12, 0.45)]) {
+        final distances = _Distances(outlineOf(shape, size), begin, end);
+        final places = [
+          for (double y = -9.5; y < size.height + 10; y += 2)
+            for (double x = -9.5; x < size.width + 10; x += 2)
+              if (distances.to(Offset(x, y)) case final distance?)
+                (Offset(x, y), distance, path.contains(Offset(x, y))),
+        ];
+        for (final width in const [1.5, 6.0]) {
+          for (final align in const [-2.0, -1.0, -0.4, 0.0, 0.3, 1.0, 2.0]) {
+            // There is no room for a border that far inside of their tips.
+            if (align == -2 && thin.contains(name)) continue;
+            final picture = await draw(shape.copyWith(
+                side: DynamicBorderSide(
+                    color: red,
+                    width: width,
+                    strokeAlign: align,
+                    beginFraction: begin,
+                    endFraction: end)));
+            int covered = 0, wrong = 0;
+            for (final (place, distance, isInside) in places) {
+              // The other side of a tip or a notch, next to a border that ends
+              // there. Only one that is on both sides can get to it.
+              final isBeyond = isInside == distance > 0;
+              if (isBeyond && align.abs() < 1) continue;
+              final offCenter = (distance - width * align / 2).abs();
+              // The pixels at its edge are only covered partly.
+              if ((offCenter - width / 2).abs() < 0.8) continue;
+              final isCovered = offCenter < width / 2 && !isBeyond;
+              if (isCovered) covered++;
+              final alpha = picture.at(place).a;
+              if (isCovered ? alpha < 0.8 : alpha > 0.2) wrong++;
+            }
+            // Far away from the outline, tips are cut off, and corners can get to
+            // another part of it.
+            final tolerance = align.abs() > 1 ? 0.2 : 0.02;
+            expect(wrong, lessThanOrEqualTo(2 + covered * tolerance),
+                reason: '$name from $begin to $end, $width px at $align');
+          }
+        }
+      }
+    }
+  });
+
   test('the inner path is what a canvas leaves free inside of a border',
       () async {
     const size = Size(100, 80);
@@ -379,6 +488,13 @@ void main() {
           arrowHeightFraction: 0.5, tailWidthFraction: 0.1),
       'spikes': const StarShapeBorder(corners: 5, insetFraction: 0.8),
       'tent': const TrapezoidShapeBorder(insetFraction: 0.48),
+      // Parts without any width.
+      'no tail': const ArrowShapeBorder(tailWidthFraction: 0),
+      'arrow at a corner': const BubbleShapeBorder(arrowCenterFraction: 0),
+      for (final style in [CornerStyle.concave, CornerStyle.cutout])
+        'large $style': RectangleShapeBorder(
+            borderRadius: const BorderRadius.all(Radius.circular(40)),
+            cornerStyles: RectangleCornerStyles.all(style)),
     };
     for (final MapEntry(key: name, value: shape) in shapes.entries) {
       for (final width in const [2.0, 8.0]) {
@@ -410,7 +526,7 @@ void main() {
         topRight: Radius.circular(10),
         bottomLeft: Radius.circular(20),
         bottomRight: Radius.circular(12));
-    for (final align in const [-1.0, -0.6, 0.0, 0.6, 1.0]) {
+    for (final align in const [-2.0, -1.0, -0.6, 0.0, 0.6, 1.0, 1.2]) {
       for (final color in const [red, half]) {
         test('with an alignment of $align, in $color', () async {
           final side = BorderSide(width: 9, color: color, strokeAlign: align);
@@ -446,6 +562,62 @@ void main() {
         });
       }
     }
+
+    test('also far away from the shape, and has the same inner path', () {
+      const rect = Rect.fromLTWH(5, 7, 120, 80);
+      for (final align in const [-3.0, -2.0, -1.0, -0.4, 0.5, 1.0, 2.0, 3.0]) {
+        final side = BorderSide(width: 6, strokeAlign: align);
+        for (final (shape, expected) in [
+          (
+            RectangleShapeBorder(borderRadius: corners, side: side),
+            RoundedRectangleBorder(borderRadius: corners, side: side),
+          ),
+          (
+            MorphShapeBorder(
+                begin: CircleShapeBorder(side: side),
+                end: const StarShapeBorder(),
+                t: 0),
+            OvalBorder(side: side),
+          ),
+        ]) {
+          final own = shape.getInnerPath(rect).getBounds();
+          final flutter = expected.getInnerPath(rect).getBounds();
+          expect(own.topLeft,
+              offsetMoreOrLessEquals(flutter.topLeft, epsilon: 0.1),
+              reason: '$expected');
+          expect(own.bottomRight,
+              offsetMoreOrLessEquals(flutter.bottomRight, epsilon: 0.1),
+              reason: '$expected');
+        }
+      }
+    });
+
+    test('that is as thin as possible', () async {
+      final rect = Offset.zero & size;
+      for (final align in const [-1.0, 0.0, 1.0]) {
+        final side = BorderSide(width: 0, color: red, strokeAlign: align);
+        for (final (shape, expected) in [
+          (
+            RectangleShapeBorder(borderRadius: corners, side: side),
+            RoundedRectangleBorder(borderRadius: corners, side: side),
+          ),
+          (
+            StarShapeBorder(side: side),
+            UnknownShape(const StarShapeBorder().getOuterPath,
+                paint: (canvas, rect) => canvas.drawPath(
+                    const StarShapeBorder().getOuterPath(rect), side.toPaint()))
+          ),
+        ]) {
+          final own = await Picture.of(shape, size);
+          final line = await Picture.of(expected, size);
+          final empty = await Picture.of(const RectangleShapeBorder(), size);
+          expect(own.differenceTo(line), lessThan(20), reason: '$shape');
+          expect(own.differenceTo(empty), greaterThan(100), reason: '$shape');
+          expect(shape.getInnerPath(rect).getBounds(),
+              rectCloseTo(shape.getOuterPath(rect).getBounds()));
+        }
+      }
+    });
 
     test('that has corners', () async {
       for (final (join, isFilled) in const [

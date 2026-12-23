@@ -24,7 +24,7 @@ Map<String, Map<String, MorphableShapeBorder>> presetGroups(Size size) {
     final isBeside = edge == ShapeSide.left || edge == ShapeSide.right;
     return BubbleShapeBorder(
       edge: edge,
-      borderRadius: unit * 0.2,
+      cornerRadius: unit * 0.2,
       arrowHeight: (isBeside ? size.width : size.height) * 0.2,
       arrowWidth: (isBeside ? size.height : size.width) * 0.3,
     );

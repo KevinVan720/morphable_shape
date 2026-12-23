@@ -19,7 +19,8 @@ class TriangleShapeBorder extends MorphableShapeBorder {
   ///
   /// The [size] of the box is only needed for a file of version 2 with a point in
   /// pixels.
-  factory TriangleShapeBorder.fromJson(Map<String, dynamic> map, {Size? size}) {
+  factory TriangleShapeBorder.fromJson(Map<dynamic, dynamic> map,
+      {Size? size}) {
     final saved = SavedShape(map, size);
     final shape = const TriangleShapeBorder().copyWith(
       point1: saved.point('point1'),
@@ -82,6 +83,7 @@ class TriangleShapeBorder extends MorphableShapeBorder {
   bool operator ==(Object other) =>
       identical(this, other) ||
       other is TriangleShapeBorder &&
+          other.runtimeType == runtimeType &&
           other.side == side &&
           other.point1 == point1 &&
           other.point2 == point2 &&

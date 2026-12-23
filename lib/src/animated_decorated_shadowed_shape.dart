@@ -1,4 +1,5 @@
 import 'package:animated_box_decoration/animated_box_decoration.dart';
+import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/widgets.dart';
 import 'package:morphable_shape/src/decorated_shadowed_shape.dart';
 import 'package:morphable_shape/src/morphable_shape_border_tween.dart';
@@ -8,6 +9,14 @@ import 'package:morphable_shape/src/ui_data_classes/shape_shadow.dart';
 
 class _ShadowsTween extends Tween<List<BoxShadow>> {
   _ShadowsTween({super.begin});
+
+  /// Where the animation goes to: the list from before if [shadows] are the same,
+  /// because another list would start it again.
+  static List<BoxShadow> target(
+      _ShadowsTween? tween, List<BoxShadow>? shadows) {
+    final last = tween?.end ?? tween?.begin, next = shadows ?? const [];
+    return last != null && listEquals(last, next) ? last : next;
+  }
 
   @override
   List<BoxShadow> lerp(double t) => ShapeShadow.lerpList(begin, end, t)!;
@@ -83,12 +92,12 @@ class _AnimatedDecoratedShadowedShapeState
     // looks the same.
     _shape = visitor(_shape, widget.shape ?? const RectangleShapeBorder(),
         (value) => _ShapeTween(begin: value as ShapeBorder)) as _ShapeTween?;
-    _shadows = visitor(_shadows, widget.shadows ?? const <BoxShadow>[],
+    _shadows = visitor(_shadows, _ShadowsTween.target(_shadows, widget.shadows),
             (value) => _ShadowsTween(begin: value as List<BoxShadow>))
         as _ShadowsTween?;
     _insetShadows = visitor(
             _insetShadows,
-            widget.insetShadows ?? const <BoxShadow>[],
+            _ShadowsTween.target(_insetShadows, widget.insetShadows),
             (value) => _ShadowsTween(begin: value as List<BoxShadow>))
         as _ShadowsTween?;
     _decoration = visitor(
@@ -103,7 +112,10 @@ class _AnimatedDecoratedShadowedShapeState
         shape: _shape?.evaluate(animation),
         shadows: _shadows?.evaluate(animation),
         insetShadows: _insetShadows?.evaluate(animation),
-        decoration: _decoration?.evaluate(animation),
+        // Taps go through a shape without a decoration.
+        decoration: widget.decoration == null && !controller.isAnimating
+            ? null
+            : _decoration?.evaluate(animation),
         child: widget.child,
       );
 }

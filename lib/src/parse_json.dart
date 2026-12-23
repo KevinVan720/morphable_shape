@@ -24,7 +24,7 @@ import 'package:morphable_shape/src/utils/saved_shape.dart';
 ///
 /// The result is null if the type of the shape is not known. Anything else that
 /// is missing gets its default value.
-MorphableShapeBorder? parseMorphableShapeBorder(Map<String, dynamic>? map,
+MorphableShapeBorder? parseMorphableShapeBorder(Map<dynamic, dynamic>? map,
         {Size? size}) =>
     switch (map) {
       {'type': 'Arc'} => ArcShapeBorder.fromJson(map, size: size),
@@ -45,19 +45,19 @@ MorphableShapeBorder? parseMorphableShapeBorder(Map<String, dynamic>? map,
 /// Reads a path that was saved with [DynamicPath.toJson].
 ///
 /// The result is null if its size or its nodes are missing.
-DynamicPath? parseDynamicPath(Map<String, dynamic>? map) {
+DynamicPath? parseDynamicPath(Map<dynamic, dynamic>? map) {
   final saved = SavedShape(map ?? const {});
   final size = parseSize(saved.read('size'));
   final nodes = saved.read<List<dynamic>>('nodes');
   if (size == null || nodes == null) return null;
   return DynamicPath(size: size, nodes: [
-    for (final node in nodes.whereType<Map<String, dynamic>>())
+    for (final node in nodes.whereType<Map<dynamic, dynamic>>())
       DynamicNode.fromJson(node),
   ]);
 }
 
 /// Reads a shadow that was saved with [ShapeShadow.toJson].
-ShapeShadow? parseShapeShadow(Map<String, dynamic>? map) {
+ShapeShadow? parseShapeShadow(Map<dynamic, dynamic>? map) {
   if (map == null) return null;
   final saved = SavedShape(map);
   return ShapeShadow(

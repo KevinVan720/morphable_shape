@@ -1,6 +1,7 @@
 // Shapes are deliberately created without `const` so that equality is checked
 // on distinct instances instead of canonicalized constants.
 // ignore_for_file: prefer_const_constructors
+// ignore_for_file: prefer_const_constructors_in_immutables
 
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -247,7 +248,7 @@ void main() {
       'Bubble': EqualityCase(
         () => BubbleShapeBorder(
             edge: ShapeSide.left,
-            borderRadius: 3,
+            cornerRadius: 3,
             arrowHeight: 4,
             arrowWidth: 5,
             arrowCenterFraction: 0.6,
@@ -255,11 +256,12 @@ void main() {
             side: side()),
         (v) => [
           (v as BubbleShapeBorder).copyWith(edge: ShapeSide.top),
-          v.copyWith(borderRadius: 1),
+          v.copyWith(cornerRadius: 1),
           v.copyWith(arrowHeight: 1),
           v.copyWith(arrowWidth: 1),
           v.copyWith(arrowCenterFraction: 0.1),
           v.copyWith(arrowHeadFraction: 0.1),
+          v.copyWith(arrowOffset: 1),
           v.copyWith(side: other()),
         ],
       ),
@@ -422,6 +424,50 @@ void main() {
     });
   });
 
+  test('shapes of an app are not mixed up if they have no ==', () {
+    const rect = Rect.fromLTWH(0, 0, 100, 60);
+    for (final top in const [0.1, 0.9]) {
+      final shape = _RoofShapeBorder(top);
+      expect(shape.getOuterPath(rect).contains(Offset(100 * top, 5)), isTrue);
+      expect(shape.getOuterPath(rect).contains(Offset(100 - 100 * top, 5)),
+          isFalse);
+      final halfway = ShapeBorder.lerp(shape, const CircleShapeBorder(), 0.5)!;
+      expect(halfway.getOuterPath(rect).getBounds().isEmpty, isFalse);
+    }
+  });
+
+  test('a class of an app does not equal the one it extends', () {
+    final triangle = DynamicPath(size: const Size(100, 100), nodes: [
+      DynamicNode(position: Offset.zero),
+      DynamicNode(position: const Offset(100, 0)),
+      DynamicNode(position: const Offset(0, 100)),
+    ]);
+    for (final (mine, original) in [
+      (_MyArc(), ArcShapeBorder()),
+      (_MyArrow(), ArrowShapeBorder()),
+      (_MyBubble(), BubbleShapeBorder()),
+      (_MyCircle(), CircleShapeBorder()),
+      (
+        _MyMorph(begin: CircleShapeBorder(), end: StarShapeBorder(), t: 0.5),
+        MorphShapeBorder(
+            begin: CircleShapeBorder(), end: StarShapeBorder(), t: 0.5)
+      ),
+      (_MyPath(path: triangle), PathShapeBorder(path: triangle)),
+      (_MyPolygon(), PolygonShapeBorder()),
+      (_MyRectangle(), RectangleShapeBorder()),
+      (_MyRoundedRectangle(), RoundedRectangleShapeBorder()),
+      (_MyStar(), StarShapeBorder()),
+      (_MyTrapezoid(), TrapezoidShapeBorder()),
+      (_MyTriangle(), TriangleShapeBorder()),
+      (_MyCornerStyles(), RectangleCornerStyles.all(CornerStyle.concave)),
+      (_MyBorderSides(), RectangleBorderSides.all(solidBorder)),
+    ]) {
+      expect(mine, mine);
+      expect(mine == original, isFalse, reason: '$mine');
+      expect(original == mine, isFalse, reason: '$mine');
+    }
+  });
+
   group('scale', () {
     test('makes everything that is in pixels larger', () {
       for (final MapEntry(key: name, value: shape) in sampleShapes().entries) {
@@ -494,4 +540,70 @@ class _HouseShapeBorder extends MorphableShapeBorder {
 
   @override
   Map<String, dynamic> toJson() => {'type': 'House'};
+
+  @override
+  bool operator ==(Object other) =>
+      other is _HouseShapeBorder && other.side == side;
+
+  @override
+  int get hashCode => side.hashCode;
+}
+
+/// A shape of an app that has neither `==` nor a way to save it.
+class _RoofShapeBorder extends MorphableShapeBorder {
+  const _RoofShapeBorder(this.top);
+
+  final double top;
+
+  @override
+  DynamicPath generateOuterDynamicPath(Rect rect,
+      {TextDirection? textDirection}) {
+    return DynamicPath(size: rect.size, nodes: [
+      DynamicNode(position: Offset(rect.width * top, 0)),
+      DynamicNode(position: rect.size.bottomRight(Offset.zero)),
+      DynamicNode(position: rect.size.bottomLeft(Offset.zero)),
+    ]);
+  }
+
+  @override
+  _RoofShapeBorder copyWith({BorderSide? side}) => this;
+
+  @override
+  Map<String, dynamic> toJson() => throw UnimplementedError();
+}
+
+class _MyArc extends ArcShapeBorder {}
+
+class _MyArrow extends ArrowShapeBorder {}
+
+class _MyBubble extends BubbleShapeBorder {}
+
+class _MyCircle extends CircleShapeBorder {}
+
+class _MyMorph extends MorphShapeBorder {
+  _MyMorph({required super.begin, required super.end, required super.t});
+}
+
+class _MyPath extends PathShapeBorder {
+  _MyPath({required super.path});
+}
+
+class _MyPolygon extends PolygonShapeBorder {}
+
+class _MyRectangle extends RectangleShapeBorder {}
+
+class _MyRoundedRectangle extends RoundedRectangleShapeBorder {}
+
+class _MyStar extends StarShapeBorder {}
+
+class _MyTrapezoid extends TrapezoidShapeBorder {}
+
+class _MyTriangle extends TriangleShapeBorder {}
+
+class _MyCornerStyles extends RectangleCornerStyles {
+  _MyCornerStyles() : super.all(CornerStyle.concave);
+}
+
+class _MyBorderSides extends RectangleBorderSides {
+  _MyBorderSides() : super.all(solidBorder);
 }

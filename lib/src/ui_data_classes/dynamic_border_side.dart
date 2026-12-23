@@ -58,7 +58,7 @@ class DynamicBorderSide extends BorderSide {
   ///
   /// A file of version 2 has no `strokeAlign`. Its border is drawn the way it was
   /// then, with one half outside of the shape.
-  factory DynamicBorderSide.fromJson(Map<String, dynamic> map) =>
+  factory DynamicBorderSide.fromJson(Map<dynamic, dynamic> map) =>
       DynamicBorderSide.fromBorderSide(SavedShape({'side': map})
           .side('side', strokeAlign: BorderSide.strokeAlignCenter)!);
 
@@ -77,6 +77,8 @@ class DynamicBorderSide extends BorderSide {
   final Gradient? gradient;
 
   /// Where the border begins on its way around the shape, from 0 to 1.
+  ///
+  /// It doesn't matter whether this or the [endFraction] is larger.
   final double beginFraction;
 
   /// Where the border ends on its way around the shape, from 0 to 1.
@@ -89,6 +91,9 @@ class DynamicBorderSide extends BorderSide {
   final double shiftFraction;
 
   /// What the corners of the border look like.
+  ///
+  /// This can only be seen at corners of the shape that the border goes around on
+  /// the outside.
   final StrokeJoin strokeJoin;
 
   /// What both ends of the border look like, if not all of it is drawn.
@@ -100,8 +105,8 @@ class DynamicBorderSide extends BorderSide {
 
   /// Whether the border goes all the way around the shape.
   bool get isWhole =>
-      beginFraction == 0 && endFraction == 1 ||
-      beginFraction == 1 && endFraction == 0;
+      beginFraction <= 0 && endFraction >= 1 ||
+      beginFraction >= 1 && endFraction <= 0;
 
   @override
   DynamicBorderSide copyWith({

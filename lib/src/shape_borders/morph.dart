@@ -140,6 +140,7 @@ class MorphShapeBorder extends MorphableShapeBorder {
   bool operator ==(Object other) =>
       identical(this, other) ||
       other is MorphShapeBorder &&
+          other.runtimeType == runtimeType &&
           other.begin == begin &&
           other.end == end &&
           other.t == t &&

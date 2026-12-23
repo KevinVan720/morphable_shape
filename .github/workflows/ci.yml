@@ -59,6 +59,11 @@ jobs:
           flutter test --platform chrome test/paint_test.dart
           test/border_painting_test.dart test/json_test.dart
           test/flutter_widgets_test.dart
+      # Older versions of Dart can't do all of them.
+      - name: Check what dart fix does for apps on version 2
+        if: matrix.name == 'stable'
+        run: dart fix --compare-to-golden
+        working-directory: test_fixes
       - name: Check that it can be published
         if: matrix.name == 'stable'
         run: dart pub publish --dry-run --ignore-warnings

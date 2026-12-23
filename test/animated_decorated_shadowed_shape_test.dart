@@ -134,6 +134,89 @@ void main() {
     expect(tester.hasRunningAnimations, isFalse);
   });
 
+  testWidgets('rebuilding with equal shadows does not restart the animation',
+      (tester) async {
+    int ended = 0;
+    Widget build(double blurRadius) => animated(
+          shape: const CircleShapeBorder(),
+          // Not constant, so these are different lists.
+          shadows: [BoxShadow(blurRadius: blurRadius)],
+          insetShadows: [BoxShadow(blurRadius: blurRadius)],
+          onEnd: () => ended++,
+        );
+    await tester.pumpWidget(build(0));
+    for (int i = 0; i < 12; i++) {
+      await tester.pumpWidget(build(8));
+      await tester.pump(const Duration(milliseconds: 20));
+    }
+    expect(tester.hasRunningAnimations, isFalse);
+    expect(ended, 1);
+    expect(currentShape(tester).shadows!.single.blurRadius, 8);
+  });
+
+  testWidgets('taps go through where there is nothing', (tester) async {
+    int behind = 0, inside = 0;
+    Future<(int, int)> tapsWith({
+      Decoration? decoration,
+      Widget? child,
+      required Offset at,
+      required bool isAnimated,
+    }) async {
+      const shape = CircleShapeBorder(side: BorderSide(width: 2));
+      const shadows = [BoxShadow(blurRadius: 4)];
+      behind = inside = 0;
+      await tester.pumpWidget(Directionality(
+        textDirection: TextDirection.ltr,
+        child: Center(
+          child: SizedBox.square(
+            dimension: 100,
+            child: Stack(fit: StackFit.expand, children: [
+              GestureDetector(
+                  behavior: HitTestBehavior.opaque, onTap: () => behind++),
+              isAnimated
+                  ? AnimatedDecoratedShadowedShape(
+                      duration: const Duration(milliseconds: 100),
+                      shape: shape,
+                      decoration: decoration,
+                      shadows: shadows,
+                      insetShadows: shadows,
+                      child: child)
+                  : DecoratedShadowedShape(
+                      shape: shape,
+                      decoration: decoration,
+                      shadows: shadows,
+                      insetShadows: shadows,
+                      child: child),
+            ]),
+          ),
+        ),
+      ));
+      await tester.pumpAndSettle();
+      await tester.tapAt(tester.getRect(find.byType(Stack)).topLeft + at);
+      return (behind, inside);
+    }
+
+    const red = BoxDecoration(color: Color(0xFFF44336));
+    const corner = Offset(3, 3), middle = Offset(50, 50);
+    final button = GestureDetector(
+        behavior: HitTestBehavior.opaque, onTap: () => inside++);
+    for (final isAnimated in const [false, true]) {
+      Future<(int, int)> taps(Offset at,
+              {Decoration? decoration, Widget? child}) =>
+          tapsWith(
+              at: at,
+              decoration: decoration,
+              child: child,
+              isAnimated: isAnimated);
+      expect(await taps(corner), (1, 0));
+      expect(await taps(middle), (1, 0));
+      expect(await taps(corner, decoration: red), (1, 0));
+      expect(await taps(middle, decoration: red), (0, 0));
+      expect(await taps(corner, child: button), (1, 0));
+      expect(await taps(middle, child: button), (0, 1));
+    }
+  });
+
   testWidgets('animates the shadows one by one', (tester) async {
     Future<void> pump(List<BoxShadow>? shadows, List<BoxShadow>? inset) =>
         tester.pumpWidget(animated(

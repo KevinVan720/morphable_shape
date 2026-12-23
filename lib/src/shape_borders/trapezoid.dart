@@ -1,5 +1,3 @@
-import 'dart:math';
-
 import 'package:flutter/painting.dart';
 import 'package:morphable_shape/src/dynamic_path/dynamic_path.dart';
 import 'package:morphable_shape/src/morphable_shape_border.dart';
@@ -23,7 +21,7 @@ class TrapezoidShapeBorder extends MorphableShapeBorder {
   ///
   /// The [size] of the box is only needed for a file of version 2 with an inset
   /// in pixels.
-  factory TrapezoidShapeBorder.fromJson(Map<String, dynamic> map,
+  factory TrapezoidShapeBorder.fromJson(Map<dynamic, dynamic> map,
       {Size? size}) {
     final saved = SavedShape(map, size);
     final box = const TrapezoidShapeBorder().copyWith(edge: saved.edge('side'));
@@ -68,7 +66,7 @@ class TrapezoidShapeBorder extends MorphableShapeBorder {
   DynamicPath generateOuterDynamicPath(Rect rect,
       {TextDirection? textDirection}) {
     final Size(:width, :height) = rect.size;
-    final inset = edge.lengthIn(rect.size) * min(insetFraction, 0.5);
+    final inset = edge.lengthIn(rect.size) * insetFraction.clamp(0.0, 0.5);
     // How much is missing at both ends of each edge.
     double cut(ShapeSide side) => side == edge ? inset : 0;
     final top = cut(ShapeSide.top), bottom = cut(ShapeSide.bottom);
@@ -85,6 +83,7 @@ class TrapezoidShapeBorder extends MorphableShapeBorder {
   bool operator ==(Object other) =>
       identical(this, other) ||
       other is TrapezoidShapeBorder &&
+          other.runtimeType == runtimeType &&
           other.side == side &&
           other.edge == edge &&
           other.insetFraction == insetFraction;

@@ -8,6 +8,7 @@ import 'package:morphable_shape/src/morph/ruler.dart';
 import 'package:morphable_shape/src/morph/simplify.dart';
 
 import 'outline_utils.dart';
+import 'preset_shapes.dart';
 import 'test_utils.dart';
 
 void main() {
@@ -303,6 +304,49 @@ void main() {
     ]);
     expect(tip.moveSides(2).nodeBounds.right,
         closeTo(100 + 2 / sin(pi / 11.5), 1e-3));
+  });
+
+  test('Outline.moveSides cuts off sharp tips at the same distance', () {
+    // The point is on the right.
+    final needle = outlineOf(
+            const TriangleShapeBorder(
+                point1: Alignment.topLeft,
+                point2: Alignment.centerRight,
+                point3: Alignment.bottomLeft),
+            const Size(200, 40))
+        .toMove();
+    final moved = needle.moveSides(10);
+    expect(moved.nodeBounds.right, moreOrLessEquals(210, epsilon: 0.1));
+    for (final point in pointsOfPath(moved.toPath())) {
+      double shortest = double.infinity;
+      for (final other in pointsOfPath(needle.toPath())) {
+        shortest = min(shortest, (point - other).distance);
+      }
+      expect(shortest, greaterThan(9.9), reason: '$point');
+    }
+  });
+
+  test('Outline.part is the way from one place to another one', () {
+    final random = Random(3);
+    for (final shape in presetShapes(size).values.take(40)) {
+      final outline = outlineOf(shape, size);
+      final ruler = Ruler(outline);
+      for (int i = 0; i < 6; i++) {
+        final from = random.nextDouble();
+        // It can also go over the start of the outline.
+        final share = i == 0 ? 0.002 : random.nextDouble();
+        final part =
+            outline.part(ruler.locate(from), ruler.locate((from + share) % 1));
+        final gap = part.length - 1;
+        expect(part.isLine(gap), isTrue);
+        expect(part.pointAt(0, 0), offsetMoreOrLessEquals(ruler.at(from)));
+        expect(part.pointAt(gap, 0),
+            offsetMoreOrLessEquals(ruler.at(from + share)));
+        final path = part.toOpenPath().computeMetrics();
+        expect(path.fold(0.0, (sum, metric) => sum + metric.length),
+            closeTo(ruler.length * share, 0.02 * ruler.length));
+      }
+    }
   });
 
   test('Outline.moveSides moves the sides of a curve that turns around', () {

@@ -31,6 +31,10 @@ class Ruler {
   final Float64List _shares;
   late final double length;
 
+  /// Shares that are this close to each other are the same. All points of a shape
+  /// are rounded, so the two halves of a symmetric one are not exactly mirrored.
+  late final double tolerance = max(0.01 / length, 1e-6);
+
   double shareOf(int node) => _shares[node * _steps];
 
   /// The share at a position in a [segment].
@@ -86,7 +90,7 @@ class Ruler {
     // Segments without a length have no direction.
     final segments = [
       for (int i = 0; i < outline.length; i++)
-        if (shareOf(i + 1) - shareOf(i) > 1e-6) i,
+        if (shareOf(i + 1) - shareOf(i) > tolerance) i,
     ];
     final n = segments.length;
     if (n == 0) return const [];

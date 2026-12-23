@@ -20,7 +20,7 @@ class CircleShapeBorder extends MorphableShapeBorder {
   ///
   /// The [size] of the box is only needed for a file of version 2 with a border
   /// that begins or ends after a number of pixels.
-  factory CircleShapeBorder.fromJson(Map<String, dynamic> map, {Size? size}) =>
+  factory CircleShapeBorder.fromJson(Map<dynamic, dynamic> map, {Size? size}) =>
       const CircleShapeBorder().copyWith(
           side: SavedShape(map, size).borderOf(const CircleShapeBorder()));
 
@@ -48,4 +48,14 @@ class CircleShapeBorder extends MorphableShapeBorder {
     }
     return DynamicPath(size: rect.size, nodes: nodes);
   }
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is CircleShapeBorder &&
+          other.runtimeType == runtimeType &&
+          other.side == side;
+
+  @override
+  int get hashCode => Object.hash(CircleShapeBorder, side);
 }

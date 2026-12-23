@@ -1,5 +1,4 @@
 import 'dart:math';
-import 'dart:ui' show Tangent;
 
 import 'package:flutter/foundation.dart' show kDebugMode, listEquals;
 import 'package:flutter/painting.dart';
@@ -9,6 +8,7 @@ import 'package:morphable_shape/src/morph/known_shapes.dart';
 import 'package:morphable_shape/src/morph/morph_outlines.dart';
 import 'package:morphable_shape/src/morph/outline.dart';
 import 'package:morphable_shape/src/morph/ruler.dart';
+import 'package:morphable_shape/src/morph/side_mover.dart';
 import 'package:morphable_shape/src/morph/simplify.dart';
 import 'package:morphable_shape/src/morphable_shape_border.dart';
 import 'package:morphable_shape/src/shape_borders/morph.dart';
@@ -380,7 +380,7 @@ class ShapeOutline {
       outer,
       others: others,
       outerEdge:
-          side.strokeOutset > 0 ? outer.moveSides(side.strokeOutset) : null,
+          side.strokeOutset != 0 ? outer.moveSides(side.strokeOutset) : null,
       innerEdge: outer.moveSides(-side.strokeInset),
       fills: List.filled(outer.length, (side.color, side.gradient)),
       ownBorders: ownBorders,
@@ -396,10 +396,8 @@ class ShapeOutline {
   late final Outline _inner = () {
     if (innerEdge case final edge?) return edge;
     final hasInset =
-        side.style != BorderStyle.none && side.isWhole && side.strokeInset > 0;
-    return hasInset
-        ? outer.withShortCurves().moveSides(-side.strokeInset)
-        : outer;
+        side.style != BorderStyle.none && side.isWhole && side.strokeInset != 0;
+    return hasInset ? outer.toMove().moveSides(-side.strokeInset) : outer;
   }();
 
   Path _pathOf(Outline outer, Offset offset) {
@@ -430,49 +428,97 @@ class ShapeOutline {
   }
 
   void _paintStroke(Canvas canvas, Rect rect, TextDirection? textDirection) {
-    final (segment, position) = start;
-    final whole = side.isWhole
-        ? outer.toPath(rect.topLeft)
-        : outer.startingAt(segment, position).toPathFromStart(rect.topLeft);
-    final line = side.isWhole ? whole : _partOf(whole);
-    if (line == null) return;
-    // A stroke is as wide on both sides of the line. If it shouldn't be, each side
-    // is drawn on its own.
-    final inside = 2 * side.strokeInset, outside = 2 * side.strokeOutset;
-    final isCentered = inside == outside;
     final paint = Paint()
-      ..style = PaintingStyle.stroke
       ..color = side.color
       ..shader = side.gradient?.createShader(rect, textDirection: textDirection)
-      ..strokeCap = isCentered ? side.strokeCap : StrokeCap.butt
+      ..strokeWidth = side.width
+      ..strokeCap = side.strokeCap
       ..strokeJoin = side.strokeJoin;
-    void draw(double width) =>
-        canvas.drawPath(line, paint..strokeWidth = width);
-    if (isCentered) return draw(side.width);
     if (_ring case (final outer, final inner)?) {
-      paint.style = PaintingStyle.fill;
       return inner.isEmpty
           ? canvas.drawRRect(outer.shift(rect.topLeft), paint)
           : canvas.drawDRRect(
               outer.shift(rect.topLeft), inner.shift(rect.topLeft), paint);
     }
+    paint.style = PaintingStyle.stroke;
+    if (_middle case final middle?) {
+      // Next to a tip or a notch, an end can get to the other side of it.
+      final hasClip = !side.isWhole && side.strokeAlign.abs() >= 1;
+      if (hasClip) {
+        final whole = outer.toPath(rect.topLeft);
+        canvas
+          ..save()
+          ..clipPath(side.strokeAlign > 0 ? _outsideOf(whole) : whole);
+      }
+      canvas.drawPath(_pathAlong(middle, rect.topLeft), paint);
+      if (hasClip) canvas.restore();
+    } else if (_line case final line?) {
+      _paintHalves(canvas, rect, line, paint);
+    }
+  }
 
-    // Such a stroke is too wide for its ends, so they are drawn on their own too.
-    final ends =
-        side.isWhole || side.strokeCap == StrokeCap.butt ? null : _endsOf(line);
+  /// The part of the outline that the border is drawn along, if there is any.
+  late final Outline? _line = () {
+    if (side.isWhole) return outer;
+    final begin = side.beginFraction.clamp(0.0, 1.0);
+    final end = side.endFraction.clamp(0.0, 1.0);
+    if (begin == end) return null;
+    final ruler = Ruler(outer);
+    final (segment, position) = start;
+    final from =
+        ruler.shareAt(segment, position) + side.shiftFraction + min(begin, end);
+    final to = from + (end - begin).abs();
+    return outer.part(ruler.locate(from % 1), ruler.locate(to % 1));
+  }();
+
+  Path _pathAlong(Outline line, Offset offset) =>
+      side.isWhole ? line.toPath(offset) : line.toOpenPath(offset);
+
+  /// What the middle of the border follows, or null if a stroke along it would
+  /// not have the right edges.
+  late final Outline? _middle = () {
+    final line = _line, align = side.strokeAlign;
+    // Without a width, this is a line that is as thin as possible.
+    if (line == null || align == 0 || side.width == 0) return line;
+    final isFarAway = align.abs() > 1;
+    if (!isFarAway && align.abs() == 1 && side.isWhole) return null;
+    final mover = SideMover(line.toMove(), side.width * align / 2,
+        whole: side.isWhole ? null : outer);
+    final middle = mover.move();
+    // If the inside of such a part was cut off, some of it would still show up on
+    // the other side of a tip.
+    if (isFarAway || align > 0 && !side.isWhole) return middle;
+    final isExact = mover.isExact && side.strokeJoin == StrokeJoin.miter;
+    return isExact ? middle : null;
+  }();
+
+  /// Draws what is inside and what is outside of the outline on its own, each of
+  /// them by cutting off the other half of a stroke.
+  ///
+  /// That way, a border ends exactly at the outline if it is on one side of it,
+  /// even where that has small corners or sharp tips.
+  void _paintHalves(Canvas canvas, Rect rect, Outline outline, Paint paint) {
+    final whole = outer.toPath(rect.topLeft);
+    final line = _pathAlong(outline, rect.topLeft);
+    final inside = 2 * side.strokeInset, outside = 2 * side.strokeOutset;
+    // Such a stroke is too wide for its ends, so they are drawn on their own.
+    final ends = side.isWhole || side.strokeCap == StrokeCap.butt
+        ? null
+        : _endsOf(outline, rect.topLeft);
+    paint.strokeCap = StrokeCap.butt;
+    void draw(double width) =>
+        canvas.drawPath(line, paint..strokeWidth = width);
     void drawEnds() {
       if (ends == null) return;
       canvas.drawPath(ends, paint..style = PaintingStyle.fill);
       paint.style = PaintingStyle.stroke;
     }
 
-    // The corners of a stroke can be four times as far away as its edge.
-    final area = whole.getBounds().inflate(outside * 2 + side.width);
     final hasBoth = inside > 0 && outside > 0;
     final hasLayer = hasBoth || ends != null;
     if (hasLayer) {
       // Nothing of a border must be seen twice where its parts overlap.
-      canvas.saveLayer(area, Paint());
+      canvas.saveLayer(_areaAround(whole), Paint());
       paint.blendMode = BlendMode.src;
     }
     // The background would shine through where both sides meet.
@@ -487,23 +533,26 @@ class ShapeOutline {
     }
 
     if (inside > 0) drawIn(whole, inside);
-    if (outside > 0) {
-      drawIn(
-          Path()
-            ..fillType = PathFillType.evenOdd
-            ..addRect(area)
-            ..addPath(whole, Offset.zero),
-          outside);
-    }
+    if (outside > 0) drawIn(_outsideOf(whole), outside);
     if (hasBoth) drawEnds();
     if (hasLayer) canvas.restore();
   }
+
+  /// Where the border can be. The corners of a stroke can be four times as far
+  /// away as its edge.
+  Rect _areaAround(Path whole) =>
+      whole.getBounds().inflate(4 * max(0, side.strokeOutset) + side.width);
+
+  Path _outsideOf(Path whole) => Path()
+    ..fillType = PathFillType.evenOdd
+    ..addRect(_areaAround(whole))
+    ..addPath(whole, Offset.zero);
 
   /// Both edges of the border if they are rounded boxes, which are the fastest to
   /// draw.
   (RRect, RRect)? get _ring {
     final rrect = outer.rrect;
-    if (rrect == null || !side.isWhole) return null;
+    if (rrect == null || !side.isWhole || side.width == 0) return null;
     for (final Radius(:x, :y) in [
       rrect.tlRadius, rrect.trRadius, rrect.brRadius, rrect.blRadius, //
     ]) {
@@ -515,35 +564,16 @@ class ShapeOutline {
     return (rrect.inflate(side.strokeOutset), rrect.deflate(side.strokeInset));
   }
 
-  /// The part of the [whole] outline that the border is drawn along, if any.
-  Path? _partOf(Path whole) {
-    final metric = whole.computeMetrics().firstOrNull;
-    final DynamicBorderSide(:beginFraction, :endFraction, :shiftFraction) =
-        side;
-    if (metric == null || beginFraction == endFraction) return null;
-    final length = metric.length;
-    final begin =
-        (min(beginFraction, endFraction) + shiftFraction) % 1 * length;
-    final end = begin + (endFraction - beginFraction).abs() * length;
-    final part = metric.extractPath(begin, min(end, length));
-    // It can go on after the point where the outline starts.
-    if (end > length) {
-      part.extendWithPath(metric.extractPath(0, end - length), Offset.zero);
-    }
-    return part;
-  }
-
   /// What the border has at both ends of a [line].
-  Path _endsOf(Path line) {
+  Path _endsOf(Outline line, Offset offset) {
     final ends = Path();
-    final metric = line.computeMetrics().firstOrNull;
-    if (metric == null) return ends;
     final radius = side.width / 2;
-    for (final offset in [0.0, metric.length]) {
-      final Tangent(:position, vector: way) =
-          metric.getTangentForOffset(offset)!;
+    for (final (node, step) in [(0, 1), (line.length - 1, -1)]) {
+      final way = line.directionAround(node, step);
       final outside = Offset(way.dy, -way.dx) * (outer.signedArea < 0 ? -1 : 1);
-      final center = position + outside * (radius * side.strokeAlign);
+      final center = offset +
+          line.pointAt(node, 0) +
+          outside * (radius * side.strokeAlign);
       if (side.strokeCap == StrokeCap.round) {
         ends.addOval(Rect.fromCircle(center: center, radius: radius));
       } else {

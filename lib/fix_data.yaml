@@ -3,36 +3,142 @@
 # Percentages are not here, because nobody but the app knows the size of the box.
 version: 1
 transforms:
-  - title: "Rename 'border' to 'side'"
+  - title: "Rename 'side' to 'edge' and 'border' to 'side'"
     date: 2026-12-23
     element:
       uris: ['morphable_shape.dart']
       constructor: ''
       inClass: 'ArcShapeBorder'
-    changes:
-      - kind: 'renameParameter'
-        oldName: 'border'
-        newName: 'side'
-  - title: "Rename 'border' to 'side'"
+    variables:
+      border:
+        kind: 'fragment'
+        value: 'arguments[border]'
+      direction:
+        kind: 'fragment'
+        value: 'arguments[side]'
+    oneOf:
+      - if: "border != ''"
+        changes:
+          - kind: 'removeParameter'
+            name: 'side'
+          - kind: 'removeParameter'
+            name: 'border'
+          - kind: 'addParameter'
+            index: 0
+            name: 'edge'
+            style: optional_named
+            argumentValue:
+              expression: '{% direction %}'
+              requiredIf: "direction != ''"
+          - kind: 'addParameter'
+            index: 1
+            name: 'side'
+            style: optional_named
+            argumentValue:
+              expression: '{% border %}'
+              requiredIf: "border != ''"
+  - title: "Rename 'side' to 'edge' and 'border' to 'side'"
     date: 2026-12-23
     element:
       uris: ['morphable_shape.dart']
       constructor: ''
       inClass: 'ArrowShapeBorder'
-    changes:
-      - kind: 'renameParameter'
-        oldName: 'border'
-        newName: 'side'
-  - title: "Rename 'border' to 'side'"
+    variables:
+      border:
+        kind: 'fragment'
+        value: 'arguments[border]'
+      direction:
+        kind: 'fragment'
+        value: 'arguments[side]'
+    oneOf:
+      - if: "border != ''"
+        changes:
+          - kind: 'removeParameter'
+            name: 'side'
+          - kind: 'removeParameter'
+            name: 'border'
+          - kind: 'addParameter'
+            index: 0
+            name: 'edge'
+            style: optional_named
+            argumentValue:
+              expression: '{% direction %}'
+              requiredIf: "direction != ''"
+          - kind: 'addParameter'
+            index: 1
+            name: 'side'
+            style: optional_named
+            argumentValue:
+              expression: '{% border %}'
+              requiredIf: "border != ''"
+  - title: "Rename 'side' to 'edge' and 'border' to 'side'"
     date: 2026-12-23
     element:
       uris: ['morphable_shape.dart']
       constructor: ''
       inClass: 'BubbleShapeBorder'
-    changes:
-      - kind: 'renameParameter'
-        oldName: 'border'
-        newName: 'side'
+    variables:
+      border:
+        kind: 'fragment'
+        value: 'arguments[border]'
+      direction:
+        kind: 'fragment'
+        value: 'arguments[side]'
+    oneOf:
+      - if: "border != ''"
+        changes:
+          - kind: 'removeParameter'
+            name: 'side'
+          - kind: 'removeParameter'
+            name: 'border'
+          - kind: 'addParameter'
+            index: 0
+            name: 'edge'
+            style: optional_named
+            argumentValue:
+              expression: '{% direction %}'
+              requiredIf: "direction != ''"
+          - kind: 'addParameter'
+            index: 1
+            name: 'side'
+            style: optional_named
+            argumentValue:
+              expression: '{% border %}'
+              requiredIf: "border != ''"
+  - title: "Rename 'side' to 'edge' and 'border' to 'side'"
+    date: 2026-12-23
+    element:
+      uris: ['morphable_shape.dart']
+      constructor: ''
+      inClass: 'TrapezoidShapeBorder'
+    variables:
+      border:
+        kind: 'fragment'
+        value: 'arguments[border]'
+      direction:
+        kind: 'fragment'
+        value: 'arguments[side]'
+    oneOf:
+      - if: "border != ''"
+        changes:
+          - kind: 'removeParameter'
+            name: 'side'
+          - kind: 'removeParameter'
+            name: 'border'
+          - kind: 'addParameter'
+            index: 0
+            name: 'edge'
+            style: optional_named
+            argumentValue:
+              expression: '{% direction %}'
+              requiredIf: "direction != ''"
+          - kind: 'addParameter'
+            index: 1
+            name: 'side'
+            style: optional_named
+            argumentValue:
+              expression: '{% border %}'
+              requiredIf: "border != ''"
   - title: "Rename 'border' to 'side'"
     date: 2026-12-23
     element:
@@ -88,7 +194,163 @@ transforms:
     element:
       uris: ['morphable_shape.dart']
       constructor: ''
+      inClass: 'TriangleShapeBorder'
+    changes:
+      - kind: 'renameParameter'
+        oldName: 'border'
+        newName: 'side'
+  - title: "Rename 'borderRadius' to 'cornerRadius'"
+    date: 2026-12-23
+    element:
+      uris: ['morphable_shape.dart']
+      constructor: ''
+      inClass: 'BubbleShapeBorder'
+    changes:
+      - kind: 'renameParameter'
+        oldName: 'borderRadius'
+        newName: 'cornerRadius'
+  - title: "Rename 'side' to 'edge' and 'border' to 'side'"
+    date: 2026-12-23
+    element:
+      uris: ['morphable_shape.dart']
+      method: 'copyWith'
+      inClass: 'ArcShapeBorder'
+    variables:
+      border:
+        kind: 'fragment'
+        value: 'arguments[border]'
+      direction:
+        kind: 'fragment'
+        value: 'arguments[side]'
+    oneOf:
+      - if: "border != ''"
+        changes:
+          - kind: 'removeParameter'
+            name: 'side'
+          - kind: 'removeParameter'
+            name: 'border'
+          - kind: 'addParameter'
+            index: 0
+            name: 'edge'
+            style: optional_named
+            argumentValue:
+              expression: '{% direction %}'
+              requiredIf: "direction != ''"
+          - kind: 'addParameter'
+            index: 1
+            name: 'side'
+            style: optional_named
+            argumentValue:
+              expression: '{% border %}'
+              requiredIf: "border != ''"
+  - title: "Rename 'side' to 'edge' and 'border' to 'side'"
+    date: 2026-12-23
+    element:
+      uris: ['morphable_shape.dart']
+      method: 'copyWith'
+      inClass: 'ArrowShapeBorder'
+    variables:
+      border:
+        kind: 'fragment'
+        value: 'arguments[border]'
+      direction:
+        kind: 'fragment'
+        value: 'arguments[side]'
+    oneOf:
+      - if: "border != ''"
+        changes:
+          - kind: 'removeParameter'
+            name: 'side'
+          - kind: 'removeParameter'
+            name: 'border'
+          - kind: 'addParameter'
+            index: 0
+            name: 'edge'
+            style: optional_named
+            argumentValue:
+              expression: '{% direction %}'
+              requiredIf: "direction != ''"
+          - kind: 'addParameter'
+            index: 1
+            name: 'side'
+            style: optional_named
+            argumentValue:
+              expression: '{% border %}'
+              requiredIf: "border != ''"
+  - title: "Rename 'side' to 'edge' and 'border' to 'side'"
+    date: 2026-12-23
+    element:
+      uris: ['morphable_shape.dart']
+      method: 'copyWith'
+      inClass: 'BubbleShapeBorder'
+    variables:
+      border:
+        kind: 'fragment'
+        value: 'arguments[border]'
+      direction:
+        kind: 'fragment'
+        value: 'arguments[side]'
+    oneOf:
+      - if: "border != ''"
+        changes:
+          - kind: 'removeParameter'
+            name: 'side'
+          - kind: 'removeParameter'
+            name: 'border'
+          - kind: 'addParameter'
+            index: 0
+            name: 'edge'
+            style: optional_named
+            argumentValue:
+              expression: '{% direction %}'
+              requiredIf: "direction != ''"
+          - kind: 'addParameter'
+            index: 1
+            name: 'side'
+            style: optional_named
+            argumentValue:
+              expression: '{% border %}'
+              requiredIf: "border != ''"
+  - title: "Rename 'side' to 'edge' and 'border' to 'side'"
+    date: 2026-12-23
+    element:
+      uris: ['morphable_shape.dart']
+      method: 'copyWith'
       inClass: 'TrapezoidShapeBorder'
+    variables:
+      border:
+        kind: 'fragment'
+        value: 'arguments[border]'
+      direction:
+        kind: 'fragment'
+        value: 'arguments[side]'
+    oneOf:
+      - if: "border != ''"
+        changes:
+          - kind: 'removeParameter'
+            name: 'side'
+          - kind: 'removeParameter'
+            name: 'border'
+          - kind: 'addParameter'
+            index: 0
+            name: 'edge'
+            style: optional_named
+            argumentValue:
+              expression: '{% direction %}'
+              requiredIf: "direction != ''"
+          - kind: 'addParameter'
+            index: 1
+            name: 'side'
+            style: optional_named
+            argumentValue:
+              expression: '{% border %}'
+              requiredIf: "border != ''"
+  - title: "Rename 'border' to 'side'"
+    date: 2026-12-23
+    element:
+      uris: ['morphable_shape.dart']
+      method: 'copyWith'
+      inClass: 'CircleShapeBorder'
     changes:
       - kind: 'renameParameter'
         oldName: 'border'
@@ -97,11 +359,151 @@ transforms:
     date: 2026-12-23
     element:
       uris: ['morphable_shape.dart']
-      constructor: ''
+      method: 'copyWith'
+      inClass: 'PathShapeBorder'
+    changes:
+      - kind: 'renameParameter'
+        oldName: 'border'
+        newName: 'side'
+  - title: "Rename 'border' to 'side'"
+    date: 2026-12-23
+    element:
+      uris: ['morphable_shape.dart']
+      method: 'copyWith'
+      inClass: 'PolygonShapeBorder'
+    changes:
+      - kind: 'renameParameter'
+        oldName: 'border'
+        newName: 'side'
+  - title: "Rename 'border' to 'side'"
+    date: 2026-12-23
+    element:
+      uris: ['morphable_shape.dart']
+      method: 'copyWith'
+      inClass: 'RectangleShapeBorder'
+    changes:
+      - kind: 'renameParameter'
+        oldName: 'border'
+        newName: 'side'
+  - title: "Rename 'border' to 'side'"
+    date: 2026-12-23
+    element:
+      uris: ['morphable_shape.dart']
+      method: 'copyWith'
+      inClass: 'StarShapeBorder'
+    changes:
+      - kind: 'renameParameter'
+        oldName: 'border'
+        newName: 'side'
+  - title: "Rename 'border' to 'side'"
+    date: 2026-12-23
+    element:
+      uris: ['morphable_shape.dart']
+      method: 'copyWith'
       inClass: 'TriangleShapeBorder'
     changes:
       - kind: 'renameParameter'
         oldName: 'border'
+        newName: 'side'
+  - title: "Rename 'borderRadius' to 'cornerRadius'"
+    date: 2026-12-23
+    element:
+      uris: ['morphable_shape.dart']
+      method: 'copyWith'
+      inClass: 'BubbleShapeBorder'
+    changes:
+      - kind: 'renameParameter'
+        oldName: 'borderRadius'
+        newName: 'cornerRadius'
+  - title: "Rename 'border' to 'side'"
+    date: 2026-12-23
+    element:
+      uris: ['morphable_shape.dart']
+      getter: 'border'
+      inClass: 'ArcShapeBorder'
+    changes:
+      - kind: 'rename'
+        newName: 'side'
+  - title: "Rename 'border' to 'side'"
+    date: 2026-12-23
+    element:
+      uris: ['morphable_shape.dart']
+      getter: 'border'
+      inClass: 'ArrowShapeBorder'
+    changes:
+      - kind: 'rename'
+        newName: 'side'
+  - title: "Rename 'border' to 'side'"
+    date: 2026-12-23
+    element:
+      uris: ['morphable_shape.dart']
+      getter: 'border'
+      inClass: 'BubbleShapeBorder'
+    changes:
+      - kind: 'rename'
+        newName: 'side'
+  - title: "Rename 'border' to 'side'"
+    date: 2026-12-23
+    element:
+      uris: ['morphable_shape.dart']
+      getter: 'border'
+      inClass: 'TrapezoidShapeBorder'
+    changes:
+      - kind: 'rename'
+        newName: 'side'
+  - title: "Rename 'border' to 'side'"
+    date: 2026-12-23
+    element:
+      uris: ['morphable_shape.dart']
+      getter: 'border'
+      inClass: 'CircleShapeBorder'
+    changes:
+      - kind: 'rename'
+        newName: 'side'
+  - title: "Rename 'border' to 'side'"
+    date: 2026-12-23
+    element:
+      uris: ['morphable_shape.dart']
+      getter: 'border'
+      inClass: 'PathShapeBorder'
+    changes:
+      - kind: 'rename'
+        newName: 'side'
+  - title: "Rename 'border' to 'side'"
+    date: 2026-12-23
+    element:
+      uris: ['morphable_shape.dart']
+      getter: 'border'
+      inClass: 'PolygonShapeBorder'
+    changes:
+      - kind: 'rename'
+        newName: 'side'
+  - title: "Rename 'border' to 'side'"
+    date: 2026-12-23
+    element:
+      uris: ['morphable_shape.dart']
+      getter: 'border'
+      inClass: 'RectangleShapeBorder'
+    changes:
+      - kind: 'rename'
+        newName: 'side'
+  - title: "Rename 'border' to 'side'"
+    date: 2026-12-23
+    element:
+      uris: ['morphable_shape.dart']
+      getter: 'border'
+      inClass: 'StarShapeBorder'
+    changes:
+      - kind: 'rename'
+        newName: 'side'
+  - title: "Rename 'border' to 'side'"
+    date: 2026-12-23
+    element:
+      uris: ['morphable_shape.dart']
+      getter: 'border'
+      inClass: 'TriangleShapeBorder'
+    changes:
+      - kind: 'rename'
         newName: 'side'
   - title: "Use 'BorderRadius'"
     date: 2026-12-23

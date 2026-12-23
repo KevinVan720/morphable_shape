@@ -234,30 +234,42 @@ class Outline {
     return Outline._(points, lines);
   }
 
-  /// The same outline, with each curve cut into four pieces.
-  Outline withShortCurves() {
+  /// The same outline with more segments, to [moveSides] more exactly: each curve
+  /// is cut into four pieces, and sharp tips get a side that can cut them off.
+  Outline toMove() {
+    bool isSharp(int node) {
+      final a = directionAround(node, -1), b = directionAround(node, 1);
+      return !_isPoint(node) && a.dx * b.dx + a.dy * b.dy < -0.85;
+    }
+
     final places = [
-      for (int i = 0; i < length; i++)
+      for (int i = 0; i < length; i++) ...[
+        if (isSharp(i)) (i, 0.0),
         for (int k = 0; k < (isLine(i) ? 1 : 4); k++) (i, k / 4),
+      ],
     ];
     return cut([for (final (segment, _) in places) segment],
         [for (final (_, position) in places) position]);
   }
 
-  /// The same outline, but it starts at a place in a [segment].
-  Outline startingAt(int segment, double position) {
+  /// The part of this outline between two places, each of them a segment and the
+  /// position in it. Its last segment is a line that goes back to its start.
+  Outline part((int, double) from, (int, double) to) {
     final n = length;
-    final isNode = position < 1e-9;
-    return cut(
-      [
-        for (int i = 0; i < n; i++) (segment + i) % n,
-        if (!isNode) segment,
-      ],
-      [
-        position,
-        for (int i = isNode ? 1 : 0; i < n; i++) 0,
-      ],
-    );
+    final (first, start) = from;
+    final (last, end) = to;
+    final nodes = first == last && end < start ? n : (last - first) % n;
+    final result = cut([
+      first,
+      for (int i = 1; i <= nodes; i++) (first + i) % n,
+      last,
+    ], [
+      start,
+      for (int i = 1; i <= nodes; i++) 0,
+      end,
+    ]);
+    result._lines[result.length - 1] = 1;
+    return result;
   }
 
   /// Writes the start and the control points of a part of a segment to [to].
@@ -359,14 +371,14 @@ class Outline {
     if (_isPoint(before) && !isLineBefore || _isPoint(node) && !isLineAfter) {
       return true;
     }
-    final arriving = _directionAround(node, -1);
-    final leaving = _directionAround(node, 1);
+    final arriving = directionAround(node, -1);
+    final leaving = directionAround(node, 1);
     return arriving.dx * leaving.dx + arriving.dy * leaving.dy > 0.9998;
   }
 
   /// The direction in which the outline leaves a [node], or arrives there if the
   /// [step] is -1. Segments without a length don't have one.
-  Offset _directionAround(int node, int step) {
+  Offset directionAround(int node, int step) {
     int segment = step > 0 ? node : (node - 1) % length;
     for (int i = 0; i < length && _isPoint(segment); i++) {
       segment = (segment + step) % length;
@@ -468,14 +480,20 @@ class Outline {
   }();
 
   /// This outline as a path that starts where the outline does.
-  Path toPathFromStart([Offset offset = Offset.zero]) {
+  Path toPathFromStart([Offset offset = Offset.zero]) =>
+      _follow(length, offset)..close();
+
+  /// This outline as a path without its last segment.
+  Path toOpenPath([Offset offset = Offset.zero]) => _follow(length - 1, offset);
+
+  Path _follow(int segments, Offset offset) {
     final path = Path();
     if (length == 0) return path;
     final pen = OutlinePen(path, offset)..moveTo(this, 0);
-    for (int i = 0; i < length; i++) {
+    for (int i = 0; i < segments; i++) {
       pen.follow(this, i);
     }
-    return path..close();
+    return path;
   }
 }
 

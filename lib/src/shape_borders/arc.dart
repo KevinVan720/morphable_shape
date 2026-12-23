@@ -23,7 +23,7 @@ class ArcShapeBorder extends MorphableShapeBorder {
   ///
   /// The [size] of the box is only needed for a file of version 2 with a
   /// percentage.
-  factory ArcShapeBorder.fromJson(Map<String, dynamic> map, {Size? size}) {
+  factory ArcShapeBorder.fromJson(Map<dynamic, dynamic> map, {Size? size}) {
     final saved = SavedShape(map, size);
     final box = const ArcShapeBorder().copyWith(
       edge: saved.edge('side'),
@@ -130,6 +130,7 @@ class ArcShapeBorder extends MorphableShapeBorder {
   bool operator ==(Object other) =>
       identical(this, other) ||
       other is ArcShapeBorder &&
+          other.runtimeType == runtimeType &&
           other.side == side &&
           other.edge == edge &&
           other.arcHeight == arcHeight &&

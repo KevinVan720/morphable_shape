@@ -19,7 +19,7 @@ class PathShapeBorder extends MorphableShapeBorder {
   ///
   /// The [size] of the box is only needed for a file of version 2 with a border
   /// that begins or ends after a number of pixels.
-  factory PathShapeBorder.fromJson(Map<String, dynamic> map, {Size? size}) {
+  factory PathShapeBorder.fromJson(Map<dynamic, dynamic> map, {Size? size}) {
     final saved = SavedShape(map, size);
     final shape = PathShapeBorder(
         path: parseDynamicPath(saved.read('path')) ??
@@ -66,7 +66,10 @@ class PathShapeBorder extends MorphableShapeBorder {
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
-      other is PathShapeBorder && other.side == side && _hasSamePath(other);
+      other is PathShapeBorder &&
+          other.runtimeType == runtimeType &&
+          other.side == side &&
+          _hasSamePath(other);
 
   @override
   int get hashCode => Object.hash(side, _path.size,

@@ -107,3 +107,17 @@ bool crossesItself(List<Offset> points, {double tolerance = 0.01}) {
   }
   return false;
 }
+
+extension OutlineStart on Outline {
+  /// The same outline, but it starts at a place in a [segment].
+  Outline startingAt(int segment, double position) {
+    final n = length, isNode = position == 0;
+    return cut([
+      for (int i = 0; i < n; i++) (segment + i) % n,
+      if (!isNode) segment,
+    ], [
+      position,
+      for (int i = isNode ? 1 : 0; i < n; i++) 0,
+    ]);
+  }
+}

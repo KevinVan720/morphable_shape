@@ -49,6 +49,11 @@ void main() {
     );
   });
 
+  test('the corners of a bubble', () {
+    expect(const BubbleShapeBorder(borderRadius: 12),
+        const BubbleShapeBorder(cornerRadius: 12));
+  });
+
   test('the border', () {
     final shapes = <MorphableShapeBorder>[
       const ArcShapeBorder(border: gradientBorder),

@@ -270,15 +270,21 @@ class Matcher {
     double least = double.infinity;
     List<_Place> way = [];
     for (final shift in shifts.take(2)) {
-      // Start where the outlines are the closest.
+      // Start in the middle of the part where the outlines are the closest.
+      double costAround(int i) {
+        double sum = 0;
+        for (int k = i - 6 + _count; k <= i + 6 + _count; k++) {
+          sum += _cost(k, k + shift);
+        }
+        return sum;
+      }
+
       int start = 0;
       for (int i = 1; i < _count; i++) {
-        if (_cost(i, i + shift) < _cost(start, start + shift) - 1e-12) {
-          start = i;
-        }
+        if (costAround(i) < costAround(start)) start = i;
       }
       final (cost, found) = _solve(start, (start + shift) % _count, _count);
-      if (cost < least - 1e-9) {
+      if (cost < least) {
         least = cost;
         way = found;
       }
@@ -346,10 +352,12 @@ class Matcher {
     }
     candidates.sort((a, b) => a.$1.compareTo(b.$1));
     for (final (_, a, s, b, u) in candidates) {
-      // Both outlines have to reach all pairs in the same order.
+      // Both outlines have to reach all pairs in the same order, and none of them
+      // in the same place.
       final fits = pairs.every((other) {
-        final ds = s - other.p, turns = ds.roundToDouble();
-        return (ds - turns) * (u - other.q - turns) > 1e-9;
+        final turns = (s - other.p).roundToDouble();
+        final x = s - other.p - turns, y = u - other.q - turns;
+        return x * y > 0 && min(x.abs(), y.abs()) > 1e-3;
       });
       if (fits) pairs.add(pair(a, s, b, u));
     }
@@ -429,8 +437,7 @@ class Matcher {
     }
     double wayAt(double value, int side) {
       double key(int i) => side == 0 ? places[i].$1 : places[i].$2;
-      // Mirrored places are not exactly the same.
-      const tolerance = 1e-6;
+      final tolerance = (side == 0 ? p : q).tolerance;
       int i = 1;
       while (i < places.length - 1 && key(i) < value - tolerance) {
         i++;

@@ -10,36 +10,65 @@ import 'package:morphable_shape/src/utils/saved_shape.dart';
 import 'package:morphable_shape/src/utils/scaled_side.dart';
 
 /// A speech bubble: a box with round corners, and an arrow at one edge.
+///
+/// The arrow is inside of the box of the shape. So what is in the bubble needs a
+/// padding of at least [arrowHeight] at that [edge].
+///
+/// ```dart
+/// // The arrow of a chat bubble, 24 pixels from the left.
+/// const BubbleShapeBorder(arrowCenterFraction: 0, arrowOffset: 24)
+/// ```
 class BubbleShapeBorder extends MorphableShapeBorder {
   /// Creates a bubble with an arrow at an [edge].
   const BubbleShapeBorder({
     BorderSide side = BorderSide.none,
     this.edge = ShapeSide.bottom,
-    this.borderRadius = 6,
+    double cornerRadius = 6,
     this.arrowHeight = 12,
     this.arrowWidth = 20,
     this.arrowCenterFraction = 0.5,
-    this.arrowHeadFraction = 0.5,
+    this.arrowHeadFraction,
+    this.arrowOffset = 0,
     @Deprecated('Use side. This will be removed in 4.0.0.') BorderSide? border,
+    @Deprecated('Use cornerRadius. This will be removed in 4.0.0.')
+    double? borderRadius,
   })  : assert(
             arrowCenterFraction >= 0 && arrowCenterFraction <= 1, notAFraction),
-        assert(arrowHeadFraction >= 0 && arrowHeadFraction <= 1, notAFraction),
+        assert(
+            arrowHeadFraction == null ||
+                arrowHeadFraction >= 0 && arrowHeadFraction <= 1,
+            notAFraction),
+        cornerRadius = borderRadius ?? cornerRadius,
         super(side: border ?? side);
 
   /// Reads what [toJson] has saved.
   ///
   /// The [size] of the box is only needed for a file of version 2 with a
-  /// percentage, or with a position in pixels.
-  factory BubbleShapeBorder.fromJson(Map<String, dynamic> map, {Size? size}) {
+  /// percentage.
+  factory BubbleShapeBorder.fromJson(Map<dynamic, dynamic> map, {Size? size}) {
     final saved = SavedShape(map, size);
     final box = const BubbleShapeBorder().copyWith(edge: saved.edge('side'));
+    const centerKey = 'arrowCenterPosition', headKey = 'arrowHeadPosition';
+    final center = saved.position(centerKey), head = saved.position(headKey);
+    bool isFraction(double value) => value >= 0 && value <= 1;
+    // The arrow can only be moved as a whole.
+    final hasOffset = center != null &&
+        head != null &&
+        center.$2 == head.$2 &&
+        isFraction(center.$1) &&
+        isFraction(head.$1);
+    final centerFraction = hasOffset
+        ? center.$1
+        : saved.fraction(centerKey, box.edge.lengthIn) ?? 0.5;
+    final headFraction =
+        hasOffset ? head.$1 : saved.fraction(headKey, box.edge.lengthIn) ?? 0.5;
     final shape = box.copyWith(
-      borderRadius: saved.pixels('borderRadius', (box) => box.shortestSide),
+      cornerRadius: saved.pixels('borderRadius', (box) => box.shortestSide),
       arrowHeight: saved.pixels('arrowHeight', box.edge.depthIn),
       arrowWidth: saved.pixels('arrowWidth', box.edge.lengthIn),
-      arrowCenterFraction:
-          saved.fraction('arrowCenterPosition', box.edge.lengthIn),
-      arrowHeadFraction: saved.fraction('arrowHeadPosition', box.edge.lengthIn),
+      arrowCenterFraction: centerFraction,
+      arrowHeadFraction: headFraction == centerFraction ? null : headFraction,
+      arrowOffset: hasOffset ? center.$2 : 0,
     );
     return shape.copyWith(side: saved.borderOf(shape));
   }
@@ -47,8 +76,9 @@ class BubbleShapeBorder extends MorphableShapeBorder {
   /// The edge with the arrow.
   final ShapeSide edge;
 
-  /// The radius of all four corners, in pixels.
-  final double borderRadius;
+  /// The radius of all four corners, in pixels. It gets smaller if there is no
+  /// room between a corner and the arrow.
+  final double cornerRadius;
 
   /// How long the arrow is, in pixels. The rest of the box is for the bubble.
   final double arrowHeight;
@@ -58,50 +88,65 @@ class BubbleShapeBorder extends MorphableShapeBorder {
 
   /// Where the arrow is, from 0 at the left to 1 at the right. If it is at the
   /// left or the right edge, 0 is the top and 1 the bottom.
+  ///
+  /// The arrow gets narrower at both ends. To keep it away from them, use an
+  /// [arrowOffset].
   final double arrowCenterFraction;
 
-  /// Where the arrow points at, from 0 to 1 like [arrowCenterFraction].
-  final double arrowHeadFraction;
+  /// Where the arrow points at, from 0 to 1 like [arrowCenterFraction]. Without
+  /// it, the arrow is straight.
+  final double? arrowHeadFraction;
+
+  /// How far the arrow is moved to the right or the bottom, in pixels.
+  ///
+  /// With an [arrowCenterFraction] of 0 or 1, this is how far it is from that end,
+  /// no matter how large the bubble is. From the right end, it is negative.
+  final double arrowOffset;
 
   @override
   Map<String, dynamic> toJson() => {
         'type': 'Bubble',
         'border': sideToJson(side),
         'side': edge.name,
-        'borderRadius': pixelsToJson(borderRadius),
+        'borderRadius': pixelsToJson(cornerRadius),
         'arrowHeight': pixelsToJson(arrowHeight),
         'arrowWidth': pixelsToJson(arrowWidth),
-        'arrowCenterPosition': fractionToJson(arrowCenterFraction),
-        'arrowHeadPosition': fractionToJson(arrowHeadFraction),
+        'arrowCenterPosition': positionToJson(arrowCenterFraction, arrowOffset),
+        'arrowHeadPosition': positionToJson(_head, arrowOffset),
       };
+
+  double get _head => arrowHeadFraction ?? arrowCenterFraction;
 
   @override
   BubbleShapeBorder copyWith({
     BorderSide? side,
     ShapeSide? edge,
-    double? borderRadius,
+    double? cornerRadius,
     double? arrowHeight,
     double? arrowWidth,
     double? arrowCenterFraction,
     double? arrowHeadFraction,
+    double? arrowOffset,
   }) {
     return BubbleShapeBorder(
       side: side ?? this.side,
       edge: edge ?? this.edge,
-      borderRadius: borderRadius ?? this.borderRadius,
+      cornerRadius: cornerRadius ?? this.cornerRadius,
       arrowHeight: arrowHeight ?? this.arrowHeight,
       arrowWidth: arrowWidth ?? this.arrowWidth,
       arrowCenterFraction: arrowCenterFraction ?? this.arrowCenterFraction,
       arrowHeadFraction: arrowHeadFraction ?? this.arrowHeadFraction,
+      arrowOffset: arrowOffset ?? this.arrowOffset,
     );
   }
 
   @override
   BubbleShapeBorder scale(double t) => copyWith(
         side: side.scaled(t),
-        borderRadius: borderRadius * t,
+        cornerRadius: cornerRadius * t,
         arrowHeight: arrowHeight * t,
         arrowWidth: arrowWidth * t,
+        arrowOffset: arrowOffset * t,
       );
 
   @override
@@ -123,7 +168,8 @@ class BubbleShapeBorder extends MorphableShapeBorder {
 
     // At the other two edges, the way along them starts at the end.
     double along(double fraction) {
-      final way = length * fraction.clamp(0.0, 1.0);
+      final way =
+          (length * fraction.clamp(0.0, 1.0) + arrowOffset).clamp(0.0, length);
       final isForward = edge == ShapeSide.top || edge == ShapeSide.right;
       return isForward ? way : length - way;
     }
@@ -132,14 +178,14 @@ class BubbleShapeBorder extends MorphableShapeBorder {
     final room = min(center, length - center);
     final halfWidth = (arrowWidth / 2).clamp(0.0, room);
     final maxRadius = min(room - halfWidth, (edge.depthIn(size) - height) / 2);
-    final radius = borderRadius.clamp(0.0, maxRadius);
+    final radius = cornerRadius.clamp(0.0, maxRadius);
 
     final nodes = <DynamicNode>[];
     void addArrowAt(ShapeSide side) {
       if (side != edge) return;
       nodes
         ..addPoint(edge.pointIn(size, center - halfWidth, height))
-        ..addPoint(edge.pointIn(size, along(arrowHeadFraction), 0))
+        ..addPoint(edge.pointIn(size, along(_head), 0))
         ..addPoint(edge.pointIn(size, center + halfWidth, height));
     }
 
@@ -164,15 +210,17 @@ class BubbleShapeBorder extends MorphableShapeBorder {
   bool operator ==(Object other) =>
       identical(this, other) ||
       other is BubbleShapeBorder &&
+          other.runtimeType == runtimeType &&
           other.side == side &&
           other.edge == edge &&
-          other.borderRadius == borderRadius &&
+          other.cornerRadius == cornerRadius &&
           other.arrowHeight == arrowHeight &&
           other.arrowWidth == arrowWidth &&
           other.arrowCenterFraction == arrowCenterFraction &&
-          other.arrowHeadFraction == arrowHeadFraction;
+          other._head == _head &&
+          other.arrowOffset == arrowOffset;
 
   @override
-  int get hashCode => Object.hash(side, edge, borderRadius, arrowHeight,
-      arrowWidth, arrowCenterFraction, arrowHeadFraction);
+  int get hashCode => Object.hash(side, edge, cornerRadius, arrowHeight,
+      arrowWidth, arrowCenterFraction, _head, arrowOffset);
 }

@@ -202,6 +202,44 @@ void main() {
     }
   });
 
+  test('does not depend on how the points are rounded', () {
+    final random = Random(3);
+    for (final size in sizes) {
+      Outline outline(MorphableShapeBorder shape, {required bool isMoved}) {
+        final path = shape.generateOuterDynamicPath(Offset.zero & size);
+        for (final node in isMoved ? path.nodes : const <DynamicNode>[]) {
+          final way =
+              Offset(random.nextInt(3) - 1, random.nextInt(3) - 1) * 0.001;
+          node
+            ..position += way
+            ..prev = node.prev == null ? null : node.prev! + way
+            ..next = node.next == null ? null : node.next! + way;
+        }
+        return Outline.fromDynamicPath(path);
+      }
+
+      final shapes = presetShapes(size);
+      final changed = <String>[];
+      int count = 0;
+      for (final (a, b) in pairs()) {
+        Outline halfway({required bool isMoved}) => Way(
+                outline(shapes[a]!, isMoved: isMoved),
+                outline(shapes[b]!, isMoved: isMoved),
+                size)
+            .at(0.5);
+        count++;
+        final distance =
+            distanceBetween(halfway(isMoved: false), halfway(isMoved: true));
+        if (distance > 0.5) changed.add('$a > $b: $distance');
+      }
+      // Some shapes fit onto each other in two ways that are equally good, such as
+      // a triangle whose tip is in the middle between two corners. Most of them
+      // are only that symmetric in a square.
+      final limit = count * (size.width == size.height ? 0.03 : 0.015);
+      expect(changed.length, lessThan(limit), reason: '$size: $changed');
+    }
+  });
+
   test('smooth shapes stay smooth', () {
     const radius = 20.0;
     final shapes = <String, ShapeBorder>{

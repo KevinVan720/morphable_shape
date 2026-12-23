@@ -304,7 +304,7 @@ void main() {
         final box = Offset.zero & size;
         for (final edge in ShapeSide.values) {
           final bubble = BubbleShapeBorder(
-              edge: edge, borderRadius: 0, arrowHeight: 10, arrowWidth: 16);
+              edge: edge, cornerRadius: 0, arrowHeight: 10, arrowWidth: 16);
           final path = bubble.getOuterPath(box);
           // In the middle of its edge: next to the tip, and at the bubble.
           final middle = box.center;
@@ -339,14 +339,76 @@ void main() {
       }
       // From the top to the bottom.
       for (final edge in [ShapeSide.left, ShapeSide.right]) {
-        final bubble = BubbleShapeBorder(edge: edge, arrowCenterFraction: 0.75);
+        final low = BubbleShapeBorder(edge: edge, arrowCenterFraction: 0.75);
         final x = edge == ShapeSide.left ? 1.0 : 199.0;
-        // Its head is still in the middle, and comes from below.
-        expect(bubble.getOuterPath(rect).contains(Offset(x, 52)), isTrue);
-        expect(bubble.getOuterPath(rect).contains(Offset(x, 48)), isFalse);
-        final low = bubble.copyWith(arrowHeadFraction: 0.75);
         expect(low.getOuterPath(rect).contains(Offset(x, 75)), isTrue);
         expect(low.getOuterPath(rect).contains(Offset(x, 25)), isFalse);
+        // Its head is in the middle, and comes from below.
+        final bubble = low.copyWith(arrowHeadFraction: 0.5);
+        expect(bubble.getOuterPath(rect).contains(Offset(x, 52)), isTrue);
+        expect(bubble.getOuterPath(rect).contains(Offset(x, 48)), isFalse);
+      }
+    });
+
+    test('the arrow of a bubble can stay near an end', () {
+      const height = 12.0;
+      for (final edge in ShapeSide.values) {
+        for (final length in const [80.0, 200.0, 500.0]) {
+          final isWide = edge == ShapeSide.top || edge == ShapeSide.bottom;
+          final size = isWide ? Size(length, 60) : Size(60, length);
+          for (final (fraction, offset, center) in [
+            (0.0, 24.0, 24.0),
+            (1.0, -24.0, length - 24),
+            (0.5, 10.0, length / 2 + 10),
+            // Not further than the end.
+            (0.0, -10.0, 0.0),
+            (1.0, 10.0, length),
+          ]) {
+            final bubble = BubbleShapeBorder(
+                edge: edge, arrowCenterFraction: fraction, arrowOffset: offset);
+            final tips = [
+              for (final node
+                  in bubble.generateOuterDynamicPath(Offset.zero & size).nodes)
+                if (switch (edge) {
+                  ShapeSide.top => node.position.dy < height / 2,
+                  ShapeSide.right => node.position.dx > 60 - height / 2,
+                  ShapeSide.bottom => node.position.dy > 60 - height / 2,
+                  ShapeSide.left => node.position.dx < height / 2,
+                })
+                  isWide ? node.position.dx : node.position.dy,
+            ];
+            expect(tips, [closeTo(center, 1e-3)], reason: '$bubble, $size');
+          }
+        }
+      }
+      // The head moves with it, and everything has the same scale.
+      const leaning = BubbleShapeBorder(
+          arrowCenterFraction: 0.1, arrowHeadFraction: 0.2, arrowOffset: 15);
+      final nodes = leaning.generateOuterDynamicPath(rect).nodes;
+      expect(nodes.where((node) => node.position.dy > 99).single.position.dx,
+          closeTo(200 * 0.2 + 15, 1e-3));
+      expect(leaning.scale(2).arrowOffset, 30);
+    });
+
+    test('a box with four borders can be thinner than them', () {
+      const shape = RoundedRectangleShapeBorder(
+          borderRadius: BorderRadius.all(Radius.circular(8)),
+          borderSides: RectangleBorderSides.only(
+              top: BorderSide(width: 3),
+              bottom: BorderSide(width: 2),
+              left: BorderSide(width: 7)));
+      for (final size in [
+        for (double length = 0; length <= 8; length += 0.1) ...[
+          Size(200, length),
+          Size(length, 200),
+          Size(length, length),
+        ],
+      ]) {
+        final box = Offset.zero & size;
+        final inner = shape.getInnerPath(box).getBounds();
+        expect(inner.isFinite, isTrue);
+        expect(box.inflate(1e-3).expandToInclude(inner), box.inflate(1e-3));
+        expect(shape.getOuterPath(box).getBounds().isFinite, isTrue);
       }
     });
 

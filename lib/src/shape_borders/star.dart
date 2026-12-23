@@ -31,11 +31,11 @@ class StarShapeBorder extends MorphableShapeBorder {
   ///
   /// The [size] of the box is only needed for a file of version 2 with a radius
   /// in percent, or with an inset in pixels.
-  factory StarShapeBorder.fromJson(Map<String, dynamic> map, {Size? size}) {
+  factory StarShapeBorder.fromJson(Map<dynamic, dynamic> map, {Size? size}) {
     final saved = SavedShape(map, size);
     double quarter(Size box) => box.shortestSide / 4;
     final shape = const StarShapeBorder().copyWith(
-      corners: saved.integer('corners'),
+      corners: saved.count('corners'),
       insetFraction: saved.fraction('inset', (box) => box.shortestSide / 2),
       cornerRadius: saved.pixels('cornerRadius', quarter),
       insetRadius: saved.pixels('insetRadius', quarter),
@@ -163,6 +163,7 @@ class StarShapeBorder extends MorphableShapeBorder {
   bool operator ==(Object other) =>
       identical(this, other) ||
       other is StarShapeBorder &&
+          other.runtimeType == runtimeType &&
           other.side == side &&
           other.corners == corners &&
           other.insetFraction == insetFraction &&

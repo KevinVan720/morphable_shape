@@ -18,6 +18,9 @@ enum MorphMethod {
 
 /// Morphs between two shapes, for your own animations. If one of them is null, it
 /// is a rectangle.
+///
+/// If one of them can be a shape of Flutter, use the `ShapeBorderTween` of its
+/// Material library instead, which does the same.
 class MorphableShapeBorderTween extends Tween<MorphableShapeBorder?> {
   /// Creates a tween from the shape [begin] to the shape [end].
   MorphableShapeBorderTween({
@@ -31,6 +34,9 @@ class MorphableShapeBorderTween extends Tween<MorphableShapeBorder?> {
   /// This has no effect.
   @Deprecated('There is only one way to morph now, so this can be left out.')
   MorphMethod method;
+
+  @override
+  MorphableShapeBorder? transform(double t) => lerp(t);
 
   @override
   MorphableShapeBorder? lerp(double t) {

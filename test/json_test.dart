@@ -1,7 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:morphable_shape/morphable_shape.dart';
@@ -9,6 +8,9 @@ import 'package:morphable_shape/src/utils/saved_shape.dart';
 
 import 'preset_shapes.dart';
 import 'test_utils.dart';
+
+/// Whether 1.0 is printed as 1. That is not so in a browser with WebAssembly.
+const isJavaScript = identical(1, 1.0);
 
 /// What a [source] looks like if it was saved in a browser, where whole numbers
 /// don't have decimals. Percentages have them everywhere.
@@ -89,7 +91,7 @@ final Map<String, MorphableShapeBorder> oldShapes = {
       edge: ShapeSide.left, arrowHeightFraction: 0.15, tailWidthFraction: 0.5),
   'bubble': const BubbleShapeBorder(
       edge: ShapeSide.right,
-      borderRadius: 12,
+      cornerRadius: 12,
       arrowHeight: 30,
       arrowWidth: 20,
       arrowCenterFraction: 0.3,
@@ -117,7 +119,7 @@ final Map<MorphableShapeBorder, String> files = {
   const RectangleShapeBorder(
           borderRadius:
               BorderRadiusDirectional.only(topStart: Radius.circular(10))):
-      r'{"type":"Rectangle","border":{"color":"ff000000","width":0.0,"style":"none","strokeAlign":-1.0},"borderRadius":{"topStart":{"x":"10.0px","y":"10.0px"},"topEnd":{"x":"0.0px","y":"0.0px"},"bottomStart":{"x":"0.0px","y":"0.0px"},"bottomEnd":{"x":"0.0px","y":"0.0px"}},"cornerStyles":{"topLeft":"rounded","bottomLeft":"rounded","topRight":"rounded","bottomRight":"rounded"}}',
+      r'{"type":"Rectangle","border":{"color":"ff000000","width":0.0,"style":"none","strokeAlign":-1.0},"borderRadius":{"topStart":{"x":"10.0px","y":"10.0px"},"topEnd":{"x":"0.0px","y":"0.0px"},"bottomStart":{"x":"0.0px","y":"0.0px"},"bottomEnd":{"x":"0.0px","y":"0.0px"},"topLeft":{"x":"10.0px","y":"10.0px"},"topRight":{"x":"0.0px","y":"0.0px"},"bottomLeft":{"x":"0.0px","y":"0.0px"},"bottomRight":{"x":"0.0px","y":"0.0px"}},"cornerStyles":{"topLeft":"rounded","bottomLeft":"rounded","topRight":"rounded","bottomRight":"rounded"}}',
   const RoundedRectangleShapeBorder(
     borderRadius: BorderRadius.all(Radius.circular(8)),
     borderSides: RectangleBorderSides.only(
@@ -154,18 +156,20 @@ final Map<MorphableShapeBorder, String> files = {
       r'{"type":"Arrow","border":{"color":"ff000000","width":0.0,"style":"none","strokeAlign":-1.0},"side":"left","arrowHeight":"30.0%","tailWidth":"100.0%"}',
   const BubbleShapeBorder(
           edge: ShapeSide.right,
-          borderRadius: 12,
+          cornerRadius: 12,
           arrowHeight: 15,
           arrowCenterFraction: 0.29,
           arrowHeadFraction: 0):
       r'{"type":"Bubble","border":{"color":"ff000000","width":0.0,"style":"none","strokeAlign":-1.0},"side":"right","borderRadius":"12.0px","arrowHeight":"15.0px","arrowWidth":"20.0px","arrowCenterPosition":"29.0%","arrowHeadPosition":"0.0%"}',
+  const BubbleShapeBorder(arrowCenterFraction: 0, arrowOffset: 24):
+      r'{"type":"Bubble","border":{"color":"ff000000","width":0.0,"style":"none","strokeAlign":-1.0},"side":"bottom","borderRadius":"6.0px","arrowHeight":"12.0px","arrowWidth":"20.0px","arrowCenterPosition":["0.0%","24.0px"],"arrowHeadPosition":["0.0%","24.0px"]}',
   const TrapezoidShapeBorder(edge: ShapeSide.top, insetFraction: 0.15):
       r'{"type":"Trapezoid","border":{"color":"ff000000","width":0.0,"style":"none","strokeAlign":-1.0},"side":"top","inset":"15.0%"}',
   const TriangleShapeBorder(
           point1: Alignment(-0.9, -1),
           point2: AlignmentDirectional.centerEnd,
           point3: Alignment.bottomCenter):
-      r'{"type":"Triangle","border":{"color":"ff000000","width":0.0,"style":"none","strokeAlign":-1.0},"point1":{"dx":"5.0%","dy":"0.0%"},"point2":{"start":"100.0%","dy":"50.0%"},"point3":{"dx":"50.0%","dy":"100.0%"}}',
+      r'{"type":"Triangle","border":{"color":"ff000000","width":0.0,"style":"none","strokeAlign":-1.0},"point1":{"dx":"5.0%","dy":"0.0%"},"point2":{"start":"100.0%","dx":"100.0%","dy":"50.0%"},"point3":{"dx":"50.0%","dy":"100.0%"}}',
   PathShapeBorder(path: samplePath()):
       r'{"type":"Path","border":{"color":"ff000000","width":0.0,"style":"none","strokeAlign":-1.0},"path":{"size":{"width":100.0,"height":100.0},"nodes":[{"pos":{"dx":0.0,"dy":0.0}},{"pos":{"dx":100.0,"dy":0.0},"next":{"dx":100.0,"dy":50.0}},{"pos":{"dx":50.0,"dy":100.0},"prev":{"dx":90.0,"dy":100.0}}]}}',
 };
@@ -258,13 +262,62 @@ void main() {
     });
 
     test('can begin and end a border after a number of pixels', () {
-      final shape = parseString(
-          '{"type":"Rectangle","border":{"width":1,"begin":"60px","end":"150px","shift":"50%"}}',
-          size: const Size(200, 100))!;
-      final side = shape.side as DynamicBorderSide;
-      expect(side.beginFraction, closeTo(0.1, 1e-9));
-      expect(side.endFraction, closeTo(0.25, 1e-9));
-      expect(side.shiftFraction, 0.5);
+      const saved = '{"width":1,"begin":"60px","end":"150px","shift":"50%"}';
+      final sides = [
+        parseString('{"type":"Rectangle","border":$saved}',
+                size: const Size(200, 100))!
+            .side,
+        (parseString('{"type":"RoundedRectangle","borderSides":{"top":$saved}}',
+                size: const Size(200, 100))! as RoundedRectangleShapeBorder)
+            .borderSides!
+            .top,
+      ];
+      for (final side in sides.cast<DynamicBorderSide>()) {
+        expect(side.beginFraction, closeTo(0.1, 1e-9));
+        expect(side.endFraction, closeTo(0.25, 1e-9));
+        expect(side.shiftFraction, 0.5);
+      }
+    });
+
+    test('can have an arrow after a number of pixels', () {
+      BubbleShapeBorder bubble(Object center, Object head, {Size? size}) =>
+          parseMorphableShapeBorder({
+            'type': 'Bubble',
+            'arrowCenterPosition': center,
+            'arrowHeadPosition': head,
+          }, size: size)! as BubbleShapeBorder;
+      // This works in every size.
+      expect(bubble('24px', '24.0px'),
+          const BubbleShapeBorder(arrowCenterFraction: 0, arrowOffset: 24));
+      expect(bubble(['100%', '-24px'], ['100%', '-24px']),
+          const BubbleShapeBorder(arrowCenterFraction: 1, arrowOffset: -24));
+      expect(
+          bubble(['20%', 3, '2px'], ['30%', '5px']),
+          const BubbleShapeBorder(
+              arrowCenterFraction: 0.2,
+              arrowHeadFraction: 0.3,
+              arrowOffset: 5));
+      // And this in only one.
+      const size = Size(200, 100);
+      for (final (center, head) in <(Object, Object)>[
+        ('50px', '80px'),
+        ('25%', '80px'),
+        ('50px', '40%'),
+        (['100%', '-150px'], ['150%', '-220px']),
+        ({'method': 'min', 'value1': '25%', 'value2': '90px'}, '40%'),
+      ]) {
+        final BubbleShapeBorder(
+          :arrowCenterFraction,
+          :arrowHeadFraction,
+          :arrowOffset
+        ) = bubble(center, head, size: size);
+        expect(arrowCenterFraction, closeTo(0.25, 1e-9));
+        expect(arrowHeadFraction, closeTo(0.4, 1e-9));
+        expect(arrowOffset, 0);
+      }
+      // An arrow that is straight stays like that when it is moved.
+      expect(bubble('25%', '25%').arrowHeadFraction, isNull);
+      expect(bubble('25%', '26%').arrowHeadFraction, 0.26);
     });
 
     test('can have sizes that are calculated', () {
@@ -315,11 +368,28 @@ void main() {
     });
   });
 
+  test('can be read by version 2 if they go from the left to the right', () {
+    final box = const RectangleShapeBorder(
+            borderRadius: BorderRadiusDirectional.only(
+                topStart: Radius.circular(9), bottomEnd: Radius.circular(4)))
+        .toJson()['borderRadius'] as Map<String, dynamic>;
+    expect(box['topLeft'], box['topStart']);
+    expect(box['bottomRight'], box['bottomEnd']);
+    // On the web, whole numbers have no point.
+    Object? withoutPoint(Object? json) =>
+        jsonDecode(jsonEncode(json).replaceAll('.0', ''));
+    expect(withoutPoint(box['topRight']), {'x': '0px', 'y': '0px'});
+    final point =
+        const TriangleShapeBorder(point1: AlignmentDirectional.centerStart)
+            .toJson()['point1'];
+    expect(withoutPoint(point), {'start': '0%', 'dx': '0%', 'dy': '50%'});
+  });
+
   group('files of this version', () {
     test('stay the same', () {
       for (final MapEntry(key: shape, value: source) in files.entries) {
-        expect(
-            json.encode(shape.toJson()), kIsWeb ? inBrowser(source) : source);
+        expect(json.encode(shape.toJson()),
+            isJavaScript ? inBrowser(source) : source);
         expect(parseString(source), shape);
         expect(parseString(inBrowser(source).replaceAll('.0%', '%')), shape);
       }
@@ -446,6 +516,46 @@ void main() {
       }
     });
 
+    test('shapes that nobody can draw get their default', () {
+      for (final count in const [
+        -5, 0, 2, 2.9, double.infinity, double.nan, 'five', //
+      ]) {
+        expect(parseMorphableShapeBorder({'type': 'Polygon', 'sides': count}),
+            const PolygonShapeBorder());
+        expect(parseMorphableShapeBorder({'type': 'Star', 'corners': count}),
+            const StarShapeBorder());
+      }
+      // This would take forever.
+      expect(parseMorphableShapeBorder({'type': 'Polygon', 'sides': 1e9}),
+          const PolygonShapeBorder(sides: 1000));
+    });
+
+    test('very small and very large numbers', () {
+      double inset(String size) =>
+          (parseMorphableShapeBorder({'type': 'Star', 'inset': size})!
+                  as StarShapeBorder)
+              .insetFraction;
+      expect(inset('5.5e-15%'), closeTo(0, 1e-9));
+      expect(inset('2.5e1%'), 0.25);
+      expect(inset('1e300%'), 1);
+      expect(inset('1e999%'), const StarShapeBorder().insetFraction);
+    });
+
+    test('any kind of map', () {
+      Object? loosened(Object? value) => switch (value) {
+            Map() => <dynamic, dynamic>{
+                for (final MapEntry(:key, :value) in value.entries)
+                  key: loosened(value),
+              },
+            List() => <dynamic>[...value.map(loosened)],
+            _ => value,
+          };
+      for (final MapEntry(key: name, value: shape) in sampleShapes().entries) {
+        final file = loosened(shape.toJson())! as Map<dynamic, dynamic>;
+        expect(parseMorphableShapeBorder(file), shape, reason: name);
+      }
+    });
+
     test('paths', () {
       expect(parseDynamicPath(null), isNull);
       expect(parseDynamicPath({'nodes': <dynamic>[]}), isNull);
@@ -482,7 +592,8 @@ void main() {
           offset: Offset(1, 2),
           blurRadius: 3,
           spreadRadius: 4);
-      expect(json.encode(shadow.toJson()), kIsWeb ? inBrowser(source) : source);
+      expect(json.encode(shadow.toJson()),
+          isJavaScript ? inBrowser(source) : source);
       expect(parseShapeShadow(json.decode(inBrowser(source))), shadow);
     });
 

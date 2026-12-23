@@ -26,10 +26,10 @@ class PolygonShapeBorder extends MorphableShapeBorder {
   ///
   /// The [size] of the box is only needed for a file of version 2 with a
   /// percentage.
-  factory PolygonShapeBorder.fromJson(Map<String, dynamic> map, {Size? size}) {
+  factory PolygonShapeBorder.fromJson(Map<dynamic, dynamic> map, {Size? size}) {
     final saved = SavedShape(map, size);
     final shape = const PolygonShapeBorder().copyWith(
-      sides: saved.integer('sides'),
+      sides: saved.count('sides'),
       cornerRadius: saved.pixels('cornerRadius', (box) => box.shortestSide / 2),
       cornerStyle: saved.cornerStyle('cornerStyle'),
     );
@@ -101,6 +101,7 @@ class PolygonShapeBorder extends MorphableShapeBorder {
   bool operator ==(Object other) =>
       identical(this, other) ||
       other is PolygonShapeBorder &&
+          other.runtimeType == runtimeType &&
           other.side == side &&
           other.sides == sides &&
           other.cornerRadius == cornerRadius &&
