@@ -527,16 +527,6 @@ class OutlineBuilder {
     for (int i = 0; i < lines.length; i++) {
       lines[i] = _lines[i] ? 1 : 0;
     }
-    final outline = Outline._(points, lines);
-    // A loop of one or two segments can't be told apart from a point or a line.
-    if (lines.isEmpty || lines.length > 2) return outline;
-    return outline.cut(
-      [
-        for (int i = 0; i < lines.length; i++) ...[i, i, i],
-      ],
-      [
-        for (int i = 0; i < lines.length; i++) ...[0, 1 / 3, 2 / 3],
-      ],
-    );
+    return Outline._(points, lines);
   }
 }

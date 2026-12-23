@@ -311,6 +311,53 @@ void main() {
       expect(picture.at(const Offset(60, 40)), looksLike(nothing));
     });
 
+    test('draws sides that look the same in one piece', () {
+      const side = DynamicBorderSide(width: 10, color: half);
+      const other = DynamicBorderSide(width: 10, color: red);
+      for (final sides in const [
+        RectangleBorderSides.only(
+            top: side, right: side, bottom: other, left: other),
+        RectangleBorderSides.only(
+            top: side, right: other, bottom: other, left: side),
+      ]) {
+        final canvas = TestRecordingCanvas();
+        RoundedRectangleShapeBorder(borderSides: sides)
+            .paint(canvas, Offset.zero & size);
+        expect(canvas.invocations, hasLength(2));
+      }
+    });
+
+    test('keeps its colors if the other shape runs the other way around',
+        () async {
+      const box = RoundedRectangleShapeBorder(
+        borderRadius:
+            DynamicBorderRadius.all(DynamicRadius.circular(Length(20))),
+        borderSides: RectangleBorderSides.only(
+          top: DynamicBorderSide(width: 10, color: red),
+          right: DynamicBorderSide(width: 10, color: Color(0xFF00FF00)),
+          bottom: DynamicBorderSide(width: 10, color: Color(0xFF0000FF)),
+          left: DynamicBorderSide(width: 10, color: Color(0xFF000000)),
+        ),
+      );
+      final picture = await draw(box);
+      for (final corners in const [3, 20]) {
+        final other = UnknownShape((rect) => Path()
+          ..addPolygon([
+            for (int i = 0; i < corners; i++)
+              rect.center +
+                  Offset.fromDirection(
+                      -2 * pi * i / corners, rect.shortestSide / 2),
+          ], true));
+        for (final shape in [
+          MorphShapeBorder.lerp(box, other, 0.001),
+          MorphShapeBorder.lerp(other, box, 0.999),
+        ]) {
+          expect((await draw(shape)).differenceTo(picture), lessThan(20),
+              reason: '$corners corners');
+        }
+      }
+    });
+
     test('gives the whole corner to a side whose neighbor is not drawn',
         () async {
       const radius =

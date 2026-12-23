@@ -631,6 +631,15 @@ void main() {
       }
     });
 
+    test('does not make them larger in a curve that overshoots', () {
+      final there = at(withHoles(1, 30), star, -0.2);
+      final back = at(star, withHoles(1, 30), 1.2);
+      for (final path in [there, back]) {
+        expect(path.contains(size.center(const Offset(26, 0))), isFalse);
+        expect(path.contains(size.center(const Offset(31, 0))), isTrue);
+      }
+    });
+
     test('turns them into each other if there are as many', () {
       final path = at(withHoles(2, 30), withHoles(2, 10), 0.5);
       expect(path.computeMetrics(), hasLength(4));
@@ -724,6 +733,18 @@ void main() {
           morph.generateOuterDynamicPath(Offset.zero & size).nodes, isNotEmpty);
       expect(
           morph.generateInnerDynamicPath(Offset.zero & size).nodes, isNotEmpty);
+    });
+
+    test('are sharp without a radius', () {
+      final box = outlineOf(const RectangleShapeBorder(), size);
+      for (final shape in const [
+        RoundedRectangleBorder(),
+        ContinuousRectangleBorder(),
+        BeveledRectangleBorder(),
+      ]) {
+        expect(distanceBetween(outlineOf(shape, size), box), lessThan(1e-9),
+            reason: '$shape');
+      }
     });
 
     test('that are boxes keep their corners', () {

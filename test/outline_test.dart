@@ -117,6 +117,44 @@ void main() {
       }
     });
 
+    test('knows a point beside it, on the inside', () {
+      for (final MapEntry(key: name, value: shape) in sampleShapes().entries) {
+        final outline = outlineOf(shape, size);
+        final path = outline.toPath();
+        expect(path.contains(outline.innerPoint), isTrue, reason: name);
+        expect(path.contains(outline.reversed.innerPoint), isTrue,
+            reason: name);
+      }
+    });
+
+    test('stays smooth at all nodes on the way to another one', () {
+      // An ellipse of four curves.
+      const n = 4;
+      final ellipse = Outline.fromDynamicPath(DynamicPath(size: size, nodes: [
+        for (final (node, handle) in const [
+          (Offset(100, 0), Offset(55, 0)),
+          (Offset(200, 60), Offset(0, 33)),
+          (Offset(100, 120), Offset(-55, 0)),
+          (Offset(0, 60), Offset(0, -33)),
+        ])
+          DynamicNode(position: node, prev: node - handle, next: node + handle),
+      ]));
+      final begin = ellipse.cut([
+        for (int i = 0; i < n; i++) ...[i, i],
+      ], [
+        for (int i = 0; i < n; i++) ...[0, 0.3],
+      ]);
+      // Every long piece belongs to a short one.
+      final end = begin.startingAt(1, 0);
+      final halfway =
+          Outline.lerp(begin, end, 0.5, Outline.smoothNodes(begin, end));
+      for (int i = 0; i < halfway.length; i++) {
+        final arriving = halfway.directionAt((i - 1) % halfway.length, 1);
+        expect((arriving - halfway.directionAt(i, 0)).distance, lessThan(1e-6),
+            reason: '$i');
+      }
+    });
+
     test('turns into a path and back into nodes', () {
       for (final shape in sampleShapes().values) {
         final outline = outlineOf(shape, size);
@@ -385,6 +423,24 @@ void main() {
         expect(into.dx * out.dx + into.dy * out.dy, greaterThan(-0.1),
             reason: '$segment in $size');
         last = segment;
+      }
+    }
+  });
+
+  test('Samples know the direction in the next turn as well', () {
+    for (final MapEntry(key: name, value: shape) in sampleShapes().entries) {
+      final outline = outlineOf(shape, size);
+      for (final (way, turn) in [
+        (outline, 2 * pi),
+        (outline.reversed, -2 * pi)
+      ]) {
+        for (final start in const [0.0, 0.37]) {
+          final Samples(:angle) = Samples(Ruler(way), start, 120);
+          for (int i = 0; i <= 120; i++) {
+            expect(angle[120 + i] - angle[i], closeTo(turn, 1e-9),
+                reason: '$name, $i');
+          }
+        }
       }
     }
   });

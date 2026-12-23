@@ -95,6 +95,57 @@ void main() {
     );
   });
 
+  test('many more morphs, halfway', () async {
+    final names = presets.keys.toList();
+    for (final (picture, size, closeCalls) in const [
+      (
+        'morphs_halfway',
+        Size(80, 80),
+        [
+          // More than one way to match them is almost as good as the best one.
+          ('Star12', 'BubbleBottom'),
+          ('Star12', 'BubbleRight'),
+          ('RoundRectangleTLBR25', 'Star12'),
+          ('RoundRectangleTRBL25', 'Star12'),
+          ('RoundRectangleTRBL25', 'Polygon6Concave'),
+          ('DonutTL', 'Polygon6Straight'),
+          ('ArcTop', 'ArrowRight'),
+          ('CutoutCornerAll25', 'TriangleRight'),
+          ('Star4', 'Star8Rounded'),
+          ('BubbleBottom', 'ArrowRight'),
+          ('Polygon8', 'Star12'),
+          ('Polygon6Concave', 'BubbleBottom'),
+          ('Polygon6Concave', 'BubbleTop'),
+        ],
+      ),
+      (
+        'morphs_halfway_flat',
+        Size(120, 24),
+        [
+          ('DiagonalBottomLeft', 'Star8Rounded'),
+          ('Star8', 'TriangleLeft'),
+          ('ArcTL', 'TriangleLeft'),
+          ('ArcBR', 'Star6Rounded'),
+        ],
+      ),
+    ]) {
+      await expectPicture(
+        picture,
+        {
+          for (final (begin, end) in [
+            for (int i = 0; i < names.length; i++)
+              (names[i], names[(i + 17) % names.length]),
+            ...closeCalls,
+          ])
+            '$begin > $end': _shape(
+                MorphShapeBorder.lerp(presets[begin]!, presets[end]!, 0.5)),
+        },
+        columns: 11,
+        size: size,
+      );
+    }
+  });
+
   test('morphs of borders', () async {
     const line = BorderSide(color: Color(0xFF7700AA), width: 8);
     const round = BorderRadius.all(Radius.circular(20));
