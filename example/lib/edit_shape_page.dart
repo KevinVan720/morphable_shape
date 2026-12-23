@@ -2080,7 +2080,7 @@ class EditShapePageState extends State<EditShapePage>
     rst.add(buildRowWithHeaderText(
         headerText: "Arc outward",
         actionWidget: Switch(
-            activeThumbColor: Colors.black87,
+            activeColor: Colors.black87,
             value: shape.isOutward,
             onChanged: (value) {
               setState(() {

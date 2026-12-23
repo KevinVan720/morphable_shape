@@ -263,19 +263,15 @@ class _BlockGradientPickerState extends State<BlockGradientPicker> {
                       : Container()
                 ],
               )),
-          RadioGroup<int>(
-            groupValue: gradientType,
-            onChanged: updateGradientType,
-            child: const Row(
-                mainAxisAlignment: MainAxisAlignment.start,
-                children: <Widget>[
-                  Text("Linear"),
-                  Radio<int>(value: 0),
-                  Text("Radial"),
-                  Radio<int>(value: 1),
-                  Text("Sweep"),
-                  Radio<int>(value: 2),
-                ]),
+          SegmentedButton<int>(
+            segments: const [
+              ButtonSegment(value: 0, label: Text("Linear")),
+              ButtonSegment(value: 1, label: Text("Radial")),
+              ButtonSegment(value: 2, label: Text("Sweep")),
+            ],
+            selected: {gradientType},
+            onSelectionChanged: (selected) =>
+                updateGradientType(selected.first),
           ),
           stopsWidget,
           Row(
