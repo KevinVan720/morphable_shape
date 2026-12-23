@@ -52,6 +52,13 @@ jobs:
           if-no-files-found: ignore
       - run: flutter test
         working-directory: example
+      # Flutter draws and saves some things in another way there.
+      - name: Test in a browser
+        if: matrix.name == 'stable'
+        run: >-
+          flutter test --platform chrome test/paint_test.dart
+          test/border_painting_test.dart test/json_test.dart
+          test/flutter_widgets_test.dart
       - name: Check that it can be published
         if: matrix.name == 'stable'
         run: dart pub publish --dry-run --ignore-warnings

@@ -196,7 +196,7 @@ class DynamicPath {
 
   /// This path, stretched to a [newSize].
   Path getPath(Size newSize) =>
-      Outline.fromDynamicPath(copy()..resize(newSize)).toPath();
+      Outline.fromDynamicPath(copy()..resize(newSize)).toPathFromStart();
 
   /// Splits a curve at [t], from 0 to 1. The result has the points of both parts,
   /// with the one between them only once.

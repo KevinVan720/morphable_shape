@@ -438,8 +438,9 @@ void main() {
           ]) {
             final own = await Picture.of(shape, size);
             final flutter = await Picture.of(expected, size);
-            // Its edges are a little smoother in some versions of Flutter.
-            expect(own.differenceTo(flutter), lessThan(30),
+            // Its edges are a little smoother in some versions of Flutter, and
+            // in a browser.
+            expect(own.differenceTo(flutter), lessThan(80),
                 reason: '$expected');
           }
         });

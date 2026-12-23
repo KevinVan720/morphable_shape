@@ -402,7 +402,73 @@ class Outline {
       ];
   }
 
-  Path toPath([Offset offset = Offset.zero]) {
+  /// This outline as a path that is as fast as possible to draw. It can start at
+  /// any point.
+  Path toPath([Offset offset = Offset.zero]) => switch (rrect) {
+        final rrect? => Path()..addRRect(rrect.shift(offset)),
+        null => toPathFromStart(offset),
+      };
+
+  /// The rounded box or the oval that this outline is, if it is one.
+  ///
+  /// Flutter draws these faster than other paths, above all if they are blurred.
+  late final RRect? rrect = () {
+    final box = nodeBounds;
+    if (length < 4 || box.shortestSide < 1) return null;
+    const tolerance = 0.05;
+    // How far a point is away from the sides that meet in each of the corners.
+    List<Offset> toCorners(Offset point) {
+      final from = point - box.topLeft, to = box.bottomRight - point;
+      return [from, Offset(to.dx, from.dy), to, Offset(from.dx, to.dy)];
+    }
+
+    // The nodes on the sides show how large the corners are.
+    final radii = List.filled(4, const Radius.circular(double.infinity));
+    for (int i = 0; i < length; i++) {
+      for (final (corner, way) in toCorners(pointAt(i, 0)).indexed) {
+        final Radius(:x, :y) = radii[corner];
+        radii[corner] = Radius.elliptical(
+            way.dy < tolerance ? min(x, way.dx) : x,
+            way.dx < tolerance ? min(y, way.dy) : y);
+      }
+    }
+    bool isOnEdge(Offset point) {
+      double nearest = double.infinity;
+      for (final (corner, way) in toCorners(point).indexed) {
+        final Radius(:x, :y) = radii[corner];
+        if (way.dx < x && way.dy < y) {
+          final distance = Offset(1 - way.dx / x, 1 - way.dy / y).distance;
+          // A curve isn't exactly as round as an ellipse.
+          return (distance - 1).abs() * min(x, y) <
+              tolerance + min(x, y) / 2000;
+        }
+        nearest = min(nearest, min(way.dx, way.dy));
+      }
+      return nearest < tolerance;
+    }
+
+    for (int i = 0; i < length; i++) {
+      for (final t
+          in isLine(i) ? const [0.0, 0.5] : const [0.0, 0.25, 0.5, 0.75]) {
+        if (!isOnEdge(pointAt(i, t))) return null;
+      }
+    }
+    // Whether it goes around once, and clockwise. The area is not exact.
+    double area = box.width * box.height;
+    for (final Radius(:x, :y) in radii) {
+      area -= x * y * (1 - pi / 4);
+    }
+    if ((signedArea / area - 1).abs() > 0.05) return null;
+    final [topLeft, topRight, bottomRight, bottomLeft] = radii;
+    return RRect.fromRectAndCorners(box,
+        topLeft: topLeft,
+        topRight: topRight,
+        bottomRight: bottomRight,
+        bottomLeft: bottomLeft);
+  }();
+
+  /// This outline as a path that starts where the outline does.
+  Path toPathFromStart([Offset offset = Offset.zero]) {
     final path = Path();
     if (length == 0) return path;
     final pen = OutlinePen(path, offset)..moveTo(this, 0);

@@ -116,11 +116,11 @@ class _InsetShadowPainter extends _ShapePainter {
       // What the shadow leaves free. A large one leaves nothing.
       final rect = box.deflate(shadow.spreadRadius);
       final hole = rect.isEmpty ? Path() : pathIn(rect).shift(shadow.offset);
-      canvas.drawPath(
-        Path.combine(PathOperation.difference,
-            Path()..addRect(box.inflate(shadow.blurRadius)), hole),
-        paintOf(shadow, rect.isEmpty ? box : rect),
-      );
+      final path = Path.combine(PathOperation.difference,
+          Path()..addRect(box.inflate(shadow.blurRadius)), hole)
+        // Otherwise, the hole is filled on the web.
+        ..fillType = PathFillType.evenOdd;
+      canvas.drawPath(path, paintOf(shadow, rect.isEmpty ? box : rect));
     }
   }
 

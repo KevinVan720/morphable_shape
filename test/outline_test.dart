@@ -170,6 +170,97 @@ void main() {
     });
   });
 
+  group('Outline.rrect', () {
+    const radii = BorderRadius.only(
+        topLeft: Radius.circular(30),
+        topRight: Radius.elliptical(70, 40),
+        bottomRight: Radius.elliptical(10, 20));
+    void expectRRect(ShapeBorder shape, RRect? expected, {Size box = size}) {
+      final outline = outlineOf(shape, box);
+      final found = outline.rrect;
+      if (expected == null) return expect(found, isNull, reason: '$shape');
+      List<double> valuesOf(RRect rrect) => [
+            rrect.left, rrect.top, rrect.right, rrect.bottom, //
+            rrect.tlRadiusX, rrect.tlRadiusY, rrect.trRadiusX, rrect.trRadiusY,
+            rrect.brRadiusX, rrect.brRadiusY, rrect.blRadiusX, rrect.blRadiusY,
+          ];
+      expect(found, isNotNull, reason: '$shape');
+      for (final (i, value) in valuesOf(expected).indexed) {
+        expect(valuesOf(found!)[i], closeTo(value, 0.01), reason: '$shape, $i');
+      }
+      expectSamePath(outline.toPath(), outline.toPathFromStart(),
+          reason: '$shape');
+    }
+
+    final rect = Offset.zero & size;
+
+    test('finds boxes and ovals', () {
+      expectRRect(
+          const RectangleShapeBorder(), BorderRadius.zero.toRRect(rect));
+      expectRRect(
+          const RectangleShapeBorder(borderRadius: radii), radii.toRRect(rect));
+      expectRRect(const RoundedRectangleShapeBorder(borderRadius: radii),
+          radii.toRRect(rect));
+      final oval = RRect.fromRectXY(rect, size.width / 2, size.height / 2);
+      expectRRect(const CircleShapeBorder(), oval);
+      expectRRect(const OvalBorder(), oval);
+      final radius = size.shortestSide / 2;
+      expectRRect(
+          const StadiumBorder(), RRect.fromRectXY(rect, radius, radius));
+      // Corners that don't fit next to each other are smaller.
+      expectRRect(
+          const RectangleShapeBorder(
+              borderRadius: BorderRadius.all(Radius.circular(9999))),
+          RRect.fromRectXY(rect, radius, radius));
+    });
+
+    test('finds what is between them', () {
+      const box = RectangleShapeBorder(borderRadius: radii);
+      for (final t in const [0.2, 0.5, 0.9]) {
+        expectRRect(
+            MorphShapeBorder(
+                begin: box, end: const RectangleShapeBorder(), t: t),
+            RRect.lerp(radii.toRRect(rect), RRect.fromRectXY(rect, 0, 0), t));
+        expectRRect(
+            MorphShapeBorder(begin: box, end: const CircleShapeBorder(), t: t),
+            RRect.lerp(radii.toRRect(rect),
+                RRect.fromRectXY(rect, size.width / 2, size.height / 2), t));
+      }
+      expectRRect(
+          const MorphShapeBorder(begin: box, end: StarShapeBorder(), t: 0.5),
+          null);
+    });
+
+    test('does not find anything else', () {
+      for (final shape in <ShapeBorder>[
+        for (final style in CornerStyle.values)
+          if (style != CornerStyle.rounded)
+            RectangleShapeBorder(
+                borderRadius:
+                    const BorderRadius.only(bottomLeft: Radius.circular(10)),
+                cornerStyles: RectangleCornerStyles.all(style)),
+        const ContinuousRectangleBorder(
+            borderRadius: BorderRadius.all(Radius.circular(40))),
+        const StarShapeBorder(),
+        const TriangleShapeBorder(),
+        const TriangleShapeBorder(
+            point1: Alignment.topLeft,
+            point2: Alignment.topRight,
+            point3: Alignment.bottomRight),
+        const PolygonShapeBorder(cornerRadius: 10),
+        const BubbleShapeBorder(),
+        const TrapezoidShapeBorder(insetFraction: 0.01),
+        const ArcShapeBorder(arcHeight: 2),
+      ]) {
+        expectRRect(shape, null);
+      }
+      final box = outlineOf(const RectangleShapeBorder(), size);
+      expect(box.reversed.rrect, isNull);
+      expect(outlineOf(const RectangleShapeBorder(), const Size(90, 0)).rrect,
+          isNull);
+    });
+  });
+
   test('Outline.moveSides', () {
     Outline polygon(List<Offset> points) =>
         Outline.allFromPath(Path()..addPolygon(points, true)).first;
@@ -507,7 +598,7 @@ void main() {
     for (final MapEntry(key: name, value: shape) in sampleShapes().entries) {
       final outline = outlineOf(shape, size);
       final ruler = Ruler(outline);
-      final metric = outline.toPath(Offset.zero).computeMetrics().first;
+      final metric = outline.toPathFromStart().computeMetrics().first;
       expect(ruler.length, closeTo(metric.length, 0.01 * metric.length),
           reason: name);
       for (int i = 0; i < outline.length; i++) {

@@ -431,7 +431,9 @@ class ShapeOutline {
 
   void _paintStroke(Canvas canvas, Rect rect, TextDirection? textDirection) {
     final (segment, position) = start;
-    final whole = outer.startingAt(segment, position).toPath(rect.topLeft);
+    final whole = side.isWhole
+        ? outer.toPath(rect.topLeft)
+        : outer.startingAt(segment, position).toPathFromStart(rect.topLeft);
     final line = side.isWhole ? whole : _partOf(whole);
     if (line == null) return;
     // A stroke is as wide on both sides of the line. If it shouldn't be, each side
@@ -447,6 +449,13 @@ class ShapeOutline {
     void draw(double width) =>
         canvas.drawPath(line, paint..strokeWidth = width);
     if (isCentered) return draw(side.width);
+    if (_ring case (final outer, final inner)?) {
+      paint.style = PaintingStyle.fill;
+      return inner.isEmpty
+          ? canvas.drawRRect(outer.shift(rect.topLeft), paint)
+          : canvas.drawDRRect(
+              outer.shift(rect.topLeft), inner.shift(rect.topLeft), paint);
+    }
 
     // Such a stroke is too wide for its ends, so they are drawn on their own too.
     final ends =
@@ -488,6 +497,22 @@ class ShapeOutline {
     }
     if (hasBoth) drawEnds();
     if (hasLayer) canvas.restore();
+  }
+
+  /// Both edges of the border if they are rounded boxes, which are the fastest to
+  /// draw.
+  (RRect, RRect)? get _ring {
+    final rrect = outer.rrect;
+    if (rrect == null || !side.isWhole) return null;
+    for (final Radius(:x, :y) in [
+      rrect.tlRadius, rrect.trRadius, rrect.brRadius, rrect.blRadius, //
+    ]) {
+      // Otherwise, the corners of the edges would not be round.
+      if ((x - y).abs() > 0.01) return null;
+      // The outside of a sharp corner depends on the join of the lines.
+      if (x < 0.01 && side.strokeOutset > 0) return null;
+    }
+    return (rrect.inflate(side.strokeOutset), rrect.deflate(side.strokeInset));
   }
 
   /// The part of the [whole] outline that the border is drawn along, if any.

@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:morphable_shape/morphable_shape.dart';
@@ -8,6 +9,11 @@ import 'package:morphable_shape/src/utils/saved_shape.dart';
 
 import 'preset_shapes.dart';
 import 'test_utils.dart';
+
+/// What a [source] looks like if it was saved in a browser, where whole numbers
+/// don't have decimals. Percentages have them everywhere.
+String inBrowser(String source) =>
+    source.replaceAll(RegExp(r'\.0(?![\d%])'), '');
 
 /// What version 2.0.0 has saved.
 const Map<String, String> oldFiles = {
@@ -187,8 +193,12 @@ void main() {
         final [width, height] = box.cast<double>();
         final size = Size(width, height);
         final shape = parseMorphableShapeBorder(saved, size: size)!;
-        final outline =
-            shape.getOuterPath(Offset.zero & size).computeMetrics().single;
+        // This path starts where the one of version 2 did.
+        final outline = shape
+            .generateOuterDynamicPath(Offset.zero & size)
+            .getPath(size)
+            .computeMetrics()
+            .single;
         expect(outline.length, closeTo(length, 0.02), reason: name);
         final count = points.length ~/ 2;
         for (int i = 0; i < count; i++) {
@@ -200,7 +210,7 @@ void main() {
               reason: '$name, point $i');
         }
       }
-    });
+    }, testOn: 'vm');
 
     for (final MapEntry(key: name, value: source) in oldFiles.entries) {
       test('$name in a box of 200x100', () {
@@ -308,8 +318,10 @@ void main() {
   group('files of this version', () {
     test('stay the same', () {
       for (final MapEntry(key: shape, value: source) in files.entries) {
-        expect(json.encode(shape.toJson()), source);
+        expect(
+            json.encode(shape.toJson()), kIsWeb ? inBrowser(source) : source);
         expect(parseString(source), shape);
+        expect(parseString(inBrowser(source).replaceAll('.0%', '%')), shape);
       }
     });
 
@@ -463,14 +475,15 @@ void main() {
 
   group('ShapeShadow json', () {
     test('output is unchanged', () {
-      expect(
-          json.encode(const ShapeShadow(
-                  color: Color(0xFF00FF00),
-                  offset: Offset(1, 2),
-                  blurRadius: 3,
-                  spreadRadius: 4)
-              .toJson()),
-          '{"color":"ff00ff00","offset":{"dx":1.0,"dy":2.0},"blurRadius":3.0,"spreadRadius":4.0}');
+      const source =
+          '{"color":"ff00ff00","offset":{"dx":1.0,"dy":2.0},"blurRadius":3.0,"spreadRadius":4.0}';
+      const shadow = ShapeShadow(
+          color: Color(0xFF00FF00),
+          offset: Offset(1, 2),
+          blurRadius: 3,
+          spreadRadius: 4);
+      expect(json.encode(shadow.toJson()), kIsWeb ? inBrowser(source) : source);
+      expect(parseShapeShadow(json.decode(inBrowser(source))), shadow);
     });
 
     test('round trips', () {
