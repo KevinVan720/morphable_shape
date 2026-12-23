@@ -76,10 +76,15 @@ void main() {
     });
 
     test('fractions have to be fractions', () {
-      // ignore: prefer_const_constructors
-      expect(() => DynamicBorderSide(endFraction: 50 / 1), _saysFraction);
-      expect(() => partialBorder.copyWith(beginFraction: -0.1), _saysFraction);
-      expect(() => partialBorder.copyWith(shiftFraction: 20), _saysFraction);
+      for (final (value, result) in _fractions) {
+        for (final side in <BorderSide Function()>[
+          () => DynamicBorderSide(beginFraction: value),
+          () => DynamicBorderSide(endFraction: value),
+          () => partialBorder.copyWith(shiftFraction: value),
+        ]) {
+          expect(side, result, reason: '$value');
+        }
+      }
     });
 
     test('goes all the way around, no matter where it begins', () {
@@ -111,7 +116,7 @@ void main() {
     const star = StarShapeBorder();
     const arrow = ArrowShapeBorder();
     const bubble = BubbleShapeBorder();
-    for (final value in const [-0.1, 1.1, 40.0]) {
+    for (final (value, result) in _fractions) {
       for (final shape in <ShapeBorder Function()>[
         () => star.copyWith(insetFraction: value),
         () => const TrapezoidShapeBorder().copyWith(insetFraction: value),
@@ -120,7 +125,7 @@ void main() {
         () => bubble.copyWith(arrowCenterFraction: value),
         () => bubble.copyWith(arrowHeadFraction: value),
       ]) {
-        expect(shape, _saysFraction);
+        expect(shape, result, reason: '$value');
       }
     }
   });
@@ -272,3 +277,8 @@ void main() {
 
 final Matcher _saysFraction = throwsA(isA<AssertionError>()
     .having((error) => error.message, 'message', contains('from 0 to 1')));
+
+final _fractions = [
+  for (final value in const [0.0, 1.0]) (value, returnsNormally),
+  for (final value in const [-0.1, 1.1, 40.0]) (value, _saysFraction),
+];
