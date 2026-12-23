@@ -4,17 +4,54 @@ on:
   push:
     branches: [main]
   pull_request:
+  schedule:
+    # Every Monday, to notice when a new version of Flutter breaks something.
+    - cron: "0 10 * * 1"
+
+permissions:
+  contents: read
 
 jobs:
   test:
+    name: Flutter ${{ matrix.name }}
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # Keep this in sync with the environment in pubspec.yaml.
+          - name: oldest
+            channel: stable
+            version: 3.27.0
+          - name: stable
+            channel: stable
+            version: any
+          - name: beta
+            channel: beta
+            version: any
     steps:
       - uses: actions/checkout@v4
       - uses: subosito/flutter-action@v2
         with:
-          channel: stable
+          channel: ${{ matrix.channel }}
+          flutter-version: ${{ matrix.version }}
       - run: flutter pub get
+      # The formatter changes between versions of Dart.
+      - name: Check the format
+        if: matrix.name == 'stable'
+        run: dart format --output=none --set-exit-if-changed .
       - run: flutter analyze
       - run: flutter test
+      # If a shape doesn't look like its picture in test/pictures anymore.
+      - name: Keep the pictures that are different
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: pictures-${{ matrix.name }}
+          path: test/failures
+          if-no-files-found: ignore
       - run: flutter test
         working-directory: example
+      - name: Check that it can be published
+        if: matrix.name == 'stable'
+        run: dart pub publish --dry-run --ignore-warnings
