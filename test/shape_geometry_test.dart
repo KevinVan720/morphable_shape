@@ -1,7 +1,10 @@
+import 'dart:math';
+
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:morphable_shape/morphable_shape.dart';
 
+import 'outline_utils.dart';
 import 'test_utils.dart';
 
 void main() {
@@ -75,7 +78,7 @@ void main() {
       'Circle': [12, 12, 12],
       'Polygon': [15, 15, 15],
       'Star': [24, 24, 24],
-      'Arc': [5, 5, 7],
+      'Arc': [7, 7, 7],
       'Arrow': [7, 7, 7],
       'Bubble': [15, 15, 15],
       'Trapezoid': [4, 4, 4],
@@ -264,6 +267,73 @@ void main() {
       expect(path.size, const Size(100, 100));
       expect(path.nodes.length, 4);
       expect(shape.toJson(), json);
+    });
+  });
+
+  group('has the same outline as in Flutter:', () {
+    final random = Random(1);
+    Radius radius(double most) => Radius.elliptical(
+        random.nextDouble() * most, random.nextDouble() * most);
+    DynamicRadius dynamic(Radius radius) =>
+        DynamicRadius.elliptical(Length(radius.x), Length(radius.y));
+
+    void expectSame(ShapeBorder shape, ShapeBorder expected, Size size) {
+      final path = shape.getOuterPath(Offset.zero & size);
+      final expectedPath = expected.getOuterPath(Offset.zero & size);
+      for (final (a, b) in [(path, expectedPath), (expectedPath, path)]) {
+        // A line through points on a path cuts off a bit of its corners.
+        expect(farthest(pointsOfPath(a, step: 2), pointsOfPath(b, step: 0.25)),
+            lessThan(0.1),
+            reason: '$expected in $size');
+      }
+    }
+
+    test('rounded corners, also if they are too large', () {
+      for (int i = 0; i < 40; i++) {
+        final size = Size(
+            20 + random.nextDouble() * 200, 20 + random.nextDouble() * 200);
+        // Many of them don't fit next to each other.
+        final corners = [
+          for (int k = 0; k < 4; k++) radius(i.isEven ? 150 : 30)
+        ];
+        final own = DynamicBorderRadius.only(
+          topLeft: dynamic(corners[0]),
+          topRight: dynamic(corners[1]),
+          bottomLeft: dynamic(corners[2]),
+          bottomRight: dynamic(corners[3]),
+        );
+        final expected = RoundedRectangleBorder(
+          borderRadius: BorderRadius.only(
+            topLeft: corners[0],
+            topRight: corners[1],
+            bottomLeft: corners[2],
+            bottomRight: corners[3],
+          ),
+        );
+        expectSame(RectangleShapeBorder(borderRadius: own), expected, size);
+        expectSame(
+            RoundedRectangleShapeBorder(borderRadius: own), expected, size);
+      }
+    });
+
+    test('beveled corners', () {
+      for (int i = 0; i < 20; i++) {
+        final corner = radius(40);
+        expectSame(
+          RectangleShapeBorder(
+            borderRadius: DynamicBorderRadius.all(dynamic(corner)),
+            cornerStyles: const RectangleCornerStyles.all(CornerStyle.straight),
+          ),
+          BeveledRectangleBorder(borderRadius: BorderRadius.all(corner)),
+          const Size(200, 100),
+        );
+      }
+    });
+
+    test('ovals', () {
+      for (final size in sampleSizes) {
+        expectSame(const CircleShapeBorder(), const OvalBorder(), size);
+      }
     });
   });
 

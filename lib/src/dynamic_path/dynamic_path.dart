@@ -137,44 +137,6 @@ class DynamicPath {
     }
   }
 
-  ///used to try implement multi colored borders
-  ///does not work great with concave shapes
-  /*
-  Offset getCenterOfMass() {
-    Offset center = Offset.zero;
-    nodes.forEach((element) {
-      center += element.position;
-    });
-    return center / nodes.length.toDouble();
-  }
-
-  void rotate(double angle) {
-    Offset center = getCenterOfMass();
-    nodes.forEach((element) {
-      element.position =
-          element.position.rotateAround(pivot: center, angle: angle);
-      if (element.prev != null) {
-        element.prev = element.prev!.rotateAround(pivot: center, angle: angle);
-      }
-      if (element.next != null) {
-        element.next = element.next!.rotateAround(pivot: center, angle: angle);
-      }
-    });
-  }
-
-  void shift(Offset shift) {
-    nodes.forEach((element) {
-      element.position = element.position + shift;
-      if (element.prev != null) {
-        element.prev = element.prev! + shift;
-      }
-      if (element.next != null) {
-        element.next = element.next! + shift;
-      }
-    });
-  }
-  */
-
   void resize(Size newSize) {
     ///all the points of a path without width (or height) are clamped to 0 in
     ///that direction, there is nothing to scale (and dividing by 0 gives NaN)
@@ -248,23 +210,6 @@ class DynamicPath {
           .clamp(Offset.zero, Offset(size.width, size.height) + Offset.zero);
     }
   }
-
-  ///Reserved for future more editing mode
-  /*
-  Offset? getIntersectPoint(Offset x1, Offset x2, Offset y1, Offset y2) {
-    Offset s1, s2;
-    s1=x2-x1;
-    s2=y2-y1;
-    double s,t;
-    s=(-s1.dy*(x1.dx-y1.dx)+s1.dx*(x1.dy-y1.dy))/(-s2.dx*s1.dy+s1.dx*s2.dy);
-    t=(-s2.dy*(x1.dx-y1.dx)+s2.dx*(x1.dy-y1.dy))/(-s2.dx*s1.dy+s1.dx*s2.dy);
-
-    if(s>=0 && s<=1 && t>=0 && t<=1) {
-      return x1+s1*t;
-    }
-    return null;
-  }
-  */
 
   ///move either one of the control point of the node to offset
   void moveNodeControlTo(int index, bool prev, Offset offset) {

@@ -1,16 +1,5 @@
 import 'package:morphable_shape/src/common_includes.dart';
 
-int lcm(int a, int b) => (a * b) ~/ gcd(a, b);
-
-int gcd(int a, int b) {
-  while (b != 0) {
-    var t = b;
-    b = a % t;
-    a = t;
-  }
-  return a;
-}
-
 ///get third angle or side length in a triangle
 double getThirdSideLength(double a, double b, double angle) {
   double c2 = a * a + b * b - 2 * a * b * cos(angle);
@@ -39,16 +28,16 @@ Offset getDerivativeOnArc(Rect rect, double t) {
 ///recursively split an arc into multiple cubic Bezier
 List<Offset> arcToCubicBezier(Rect rect, double startAngle, double sweepAngle,
     {double limit = pi / 4, int? splitTimes}) {
-  if (splitTimes != null) {
-    limit = sweepAngle.abs() / pow(2, splitTimes);
-  }
-  if (sweepAngle.abs() > limit) {
-    List<Offset> rst =
-        arcToCubicBezier(rect, startAngle, sweepAngle / 2.0, limit: limit);
-    rst.addAll(arcToCubicBezier(
-        rect, startAngle + sweepAngle / 2.0, sweepAngle / 2.0,
-        limit: limit));
-    return rst;
+  // An angle of 0 is split as well, so that a shape always has as many nodes.
+  if (splitTimes == null ? sweepAngle.abs() > limit : splitTimes > 0) {
+    final half = sweepAngle / 2.0;
+    final times = splitTimes == null ? null : splitTimes - 1;
+    return [
+      ...arcToCubicBezier(rect, startAngle, half,
+          limit: limit, splitTimes: times),
+      ...arcToCubicBezier(rect, startAngle + half, half,
+          limit: limit, splitTimes: times),
+    ];
   }
 
   double alpha = sin(sweepAngle) *
@@ -67,10 +56,4 @@ List<Offset> arcToCubicBezier(Rect rect, double startAngle, double sweepAngle,
   rst.add(p4);
 
   return rst;
-}
-
-List<dynamic> rotateList(List<dynamic> list, int v) {
-  if (list.isEmpty) return list;
-  var i = v % list.length;
-  return list.sublist(i)..addAll(list.sublist(0, i));
 }

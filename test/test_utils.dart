@@ -1,5 +1,6 @@
 import 'dart:ui' as ui;
 
+import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:morphable_shape/morphable_shape.dart';
@@ -125,13 +126,57 @@ Map<String, MorphableShapeBorder> sampleShapes() {
   return shapes;
 }
 
+/// A shape that is not from this package, and that it knows nothing about.
+class UnknownShape extends ShapeBorder {
+  const UnknownShape(this._pathOf, {void Function(Canvas, Rect)? paint})
+      : _paint = paint;
+
+  final Path Function(Rect rect) _pathOf;
+  final void Function(Canvas canvas, Rect rect)? _paint;
+
+  @override
+  EdgeInsetsGeometry get dimensions => const EdgeInsets.all(1);
+
+  @override
+  Path getOuterPath(Rect rect, {TextDirection? textDirection}) => _pathOf(rect);
+
+  @override
+  Path getInnerPath(Rect rect, {TextDirection? textDirection}) => _pathOf(rect);
+
+  @override
+  void paint(Canvas canvas, Rect rect, {TextDirection? textDirection}) =>
+      _paint?.call(canvas, rect);
+
+  @override
+  ShapeBorder scale(double t) => this;
+}
+
+/// A box with half a circle cut out of the left and the right side.
+Path ticketPath(Rect rect) => Path()
+  ..moveTo(rect.left, rect.top)
+  ..lineTo(rect.right, rect.top)
+  ..arcToPoint(Offset(rect.right, rect.bottom),
+      radius: Radius.elliptical(rect.width / 8, rect.height / 2),
+      clockwise: false)
+  ..lineTo(rect.left, rect.bottom)
+  ..arcToPoint(Offset(rect.left, rect.top),
+      radius: Radius.elliptical(rect.width / 8, rect.height / 2),
+      clockwise: false)
+  ..close();
+
 /// Paints [shape] into a throw-away picture, surfacing any exception or
 /// failed assertion.
-void paintShape(ShapeBorder shape, Rect rect) {
+void paintShape(ShapeBorder shape, Rect rect, {TextDirection? textDirection}) {
   final recorder = ui.PictureRecorder();
   final canvas = Canvas(recorder);
-  shape.paint(canvas, rect);
+  shape.paint(canvas, rect, textDirection: textDirection);
   recorder.endRecording().dispose();
+}
+
+/// What the only [RepaintBoundary] with a [key] looks like.
+Future<ui.Image> imageOf(WidgetTester tester, Key key) async {
+  final boundary = tester.renderObject<RenderRepaintBoundary>(find.byKey(key));
+  return (await tester.runAsync(boundary.toImage))!;
 }
 
 bool isFiniteOffset(Offset offset) => offset.dx.isFinite && offset.dy.isFinite;

@@ -20,6 +20,9 @@
 # is commented out by default.
 #.vscode/
 
+# Pictures of tests that failed
+test/failures/
+
 # Flutter/Dart/Pub related
 **/doc/api/
 .dart_tool/

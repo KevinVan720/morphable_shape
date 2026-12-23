@@ -49,23 +49,20 @@ class RoundedRectangleShapeBorder extends FilledBorderShapeBorder {
       right: borderSides.right.width);
 
   @override
-  List<Color> borderFillColors() {
-    List<Color> rst = [];
-    rst.addAll(List.generate(3, (index) => borderSides.top.color));
-    rst.addAll(List.generate(3, (index) => borderSides.right.color));
-    rst.addAll(List.generate(3, (index) => borderSides.bottom.color));
-    rst.addAll(List.generate(3, (index) => borderSides.left.color));
-    return rotateList(rst, 2).cast<Color>();
-  }
-
-  @override
-  List<Gradient?> borderFillGradients() {
-    List<Gradient?> rst = [];
-    rst.addAll(List.generate(3, (index) => borderSides.top.gradient));
-    rst.addAll(List.generate(3, (index) => borderSides.right.gradient));
-    rst.addAll(List.generate(3, (index) => borderSides.bottom.gradient));
-    rst.addAll(List.generate(3, (index) => borderSides.left.gradient));
-    return rotateList(rst, 2).cast<Gradient?>();
+  List<DynamicBorderSide?> segmentSides() {
+    DynamicBorderSide? drawn(DynamicBorderSide side) =>
+        side.style == BorderStyle.none || side.width <= 0 ? null : side;
+    final top = drawn(borderSides.top), right = drawn(borderSides.right);
+    final bottom = drawn(borderSides.bottom), left = drawn(borderSides.left);
+    return [
+      // Two sides share the corner between them, unless one of them isn't drawn.
+      for (final (side, next) in [
+        (top, right),
+        (right, bottom),
+        (bottom, left),
+        (left, top),
+      ]) ...[side ?? next, next ?? side, next],
+    ];
   }
 
   static double epsilon = 0.0000001;

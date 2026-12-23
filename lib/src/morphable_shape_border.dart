@@ -1,7 +1,8 @@
 import 'dart:ui' show PathMetric;
 
 import 'package:morphable_shape/src/common_includes.dart';
-import 'package:morphable_shape/src/dynamic_path/border_paths.dart';
+import 'package:morphable_shape/src/morph/outline.dart';
+import 'package:morphable_shape/src/morph/shape_outline.dart';
 
 ///The base class for various shape borders implemented in this package
 ///should be serializable/deserializable
@@ -11,6 +12,10 @@ import 'package:morphable_shape/src/dynamic_path/border_paths.dart';
 ///i.e. [generateOuterDynamicPath] and [generateInnerDynamicPath] are called
 ///with a rect located at the origin. The paths are shifted to the final rect
 ///when they are converted to [Path]s.
+///
+///A shape that you write yourself can extend [OutlinedShapeBorder] or
+///[FilledBorderShapeBorder]. Their borders morph, without calling [paint]. If it
+///needs its own [paint], extend this class instead, and the border will fade.
 abstract class MorphableShapeBorder extends ShapeBorder {
   const MorphableShapeBorder();
 
@@ -35,21 +40,25 @@ abstract class MorphableShapeBorder extends ShapeBorder {
   DynamicPath generateInnerDynamicPath(Rect rect);
 
   @override
-  Path getOuterPath(Rect rect, {TextDirection? textDirection}) {
-    DynamicPath path = generateOuterDynamicPath(Offset.zero & rect.size);
-    path.removeOverlappingNodes();
-    return path.getPath(rect.size).shift(rect.topLeft);
-  }
+  Path getOuterPath(Rect rect, {TextDirection? textDirection}) =>
+      ShapeOutline.of(this, rect.size, textDirection).toPath(rect.topLeft);
 
   @override
-  Path getInnerPath(Rect rect, {TextDirection? textDirection}) {
-    DynamicPath path = generateInnerDynamicPath(Offset.zero & rect.size);
-    path.removeOverlappingNodes();
-    return path.getPath(rect.size).shift(rect.topLeft);
-  }
+  Path getInnerPath(Rect rect, {TextDirection? textDirection}) =>
+      Outline.fromDynamicPath(generateInnerDynamicPath(Offset.zero & rect.size))
+          .toPath(rect.topLeft);
 
   @override
   void paint(Canvas canvas, Rect rect, {TextDirection? textDirection});
+
+  ///Morphs from any other shape, so that Flutter's animations do it as well.
+  @override
+  ShapeBorder? lerpFrom(ShapeBorder? a, double t) =>
+      a == null ? super.lerpFrom(a, t) : MorphShapeBorder.lerp(a, this, t);
+
+  @override
+  ShapeBorder? lerpTo(ShapeBorder? b, double t) =>
+      b == null ? super.lerpTo(b, t) : MorphShapeBorder.lerp(this, b, t);
 }
 
 ///Shape with a single border color and width, use PaintingStyle.stroke
@@ -81,19 +90,9 @@ abstract class OutlinedShapeBorder extends MorphableShapeBorder {
   }
 
   @override
-  void paint(Canvas canvas, Rect rect, {TextDirection? textDirection}) {
-    if (border.style != BorderStyle.none) {
-      Paint borderPaint = Paint()
-        ..isAntiAlias = true
-        ..style = PaintingStyle.stroke
-        ..color = border.color
-        ..strokeWidth = border.width
-        ..shader = border.gradient?.createShader(rect)
-        ..strokeCap = border.strokeCap
-        ..strokeJoin = border.strokeJoin;
-      drawBorderPath(canvas, rect, borderPaint, getOuterPath(rect), border);
-    }
-  }
+  void paint(Canvas canvas, Rect rect, {TextDirection? textDirection}) =>
+      ShapeOutline.of(this, rect.size, textDirection)
+          .paintBorder(canvas, rect, textDirection: textDirection);
 
   ///draw the border with a optional begin, end, and offset
   static void drawBorderPath(Canvas canvas, Rect rect, Paint borderPaint,
@@ -161,61 +160,12 @@ abstract class OutlinedShapeBorder extends MorphableShapeBorder {
 abstract class FilledBorderShapeBorder extends MorphableShapeBorder {
   const FilledBorderShapeBorder();
 
-  List<Color> borderFillColors();
-
-  List<Gradient?> borderFillGradients();
+  /// What is drawn between each segment of the outer and the inner outline, or
+  /// null for nothing.
+  List<DynamicBorderSide?> segmentSides();
 
   @override
-  void paint(Canvas canvas, Rect rect, {TextDirection? textDirection}) {
-    ///The dynamic paths have to be generated in the local coordinate space of
-    ///the shape (just like getOuterPath does) and then shifted to the rect.
-    ///Generating them directly in the rect (which is not at the origin when
-    ///painted by e.g. a ShapeDecoration) treated every node as being out of
-    ///bounds, which added extra nodes to the paths and failed the
-    ///`outer.nodes.length == fillColors.length` assertion (issue #16).
-    final Rect localRect = Offset.zero & rect.size;
-
-    DynamicPath outer = generateOuterDynamicPath(localRect);
-    DynamicPath inner = generateInnerDynamicPath(localRect);
-    List<Color> borderColors = borderFillColors();
-    List<Gradient?> borderGradients = borderFillGradients();
-
-    BorderPaths borderPaths = BorderPaths(
-        outer: outer,
-        inner: inner,
-        fillColors: borderColors,
-        fillGradients: borderGradients);
-
-    borderPaths.removeOverlappingPaths();
-
-    List<Path> paths = borderPaths.generateBorderPaths(localRect);
-    if (paths.isEmpty) return;
-    borderColors = borderPaths.fillColors;
-    borderGradients = borderPaths.fillGradients;
-    List<Path> finalPaths = [paths[0]];
-    List<Color> finalColors = [borderColors[0]];
-    List<Gradient?> finalGradients = [borderGradients[0]];
-    for (int i = 1; i < paths.length; i++) {
-      if (i < paths.length - 1 &&
-          borderGradients[i] == borderGradients[i - 1] &&
-          borderColors[i] == borderColors[i - 1]) {
-        finalPaths.last =
-            Path.combine(PathOperation.union, finalPaths.last, paths[i]);
-      } else {
-        finalPaths.add(paths[i]);
-        finalColors.add(borderColors[i]);
-        finalGradients.add(borderGradients[i]);
-      }
-    }
-    Paint borderPaint = Paint();
-    for (int i = 0; i < finalPaths.length; i++) {
-      borderPaint.isAntiAlias = true;
-      borderPaint.style = PaintingStyle.fill;
-      borderPaint.color = finalColors[i];
-      borderPaint.shader = finalGradients[i]?.createShader(rect);
-      borderPaint.strokeWidth = 1;
-      borderPaint.strokeMiterLimit = 0.0;
-      canvas.drawPath(finalPaths[i].shift(rect.topLeft), borderPaint);
-    }
-  }
+  void paint(Canvas canvas, Rect rect, {TextDirection? textDirection}) =>
+      ShapeOutline.of(this, rect.size, textDirection)
+          .paintBorder(canvas, rect, textDirection: textDirection);
 }

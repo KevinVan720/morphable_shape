@@ -3,7 +3,6 @@ import 'dart:math';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:morphable_shape/morphable_shape.dart';
-import 'package:morphable_shape/src/dynamic_path/border_paths.dart';
 
 import 'test_utils.dart';
 
@@ -173,47 +172,6 @@ void main() {
     });
   });
 
-  group('BorderPaths', () {
-    BorderPaths borderPaths(Rect rect, RoundedRectangleShapeBorder shape) =>
-        BorderPaths(
-          outer: shape.generateOuterDynamicPath(rect),
-          inner: shape.generateInnerDynamicPath(rect),
-          fillColors: shape.borderFillColors(),
-          fillGradients: shape.borderFillGradients(),
-        );
-
-    test('one path per side segment', () {
-      const shape = RoundedRectangleShapeBorder(
-          borderSides: RectangleBorderSides.all(solidBorder),
-          borderRadius:
-              DynamicBorderRadius.all(DynamicRadius.circular(Length(10))));
-      const rect = Rect.fromLTWH(0, 0, 100, 60);
-      final paths = borderPaths(rect, shape);
-      expect(paths.outer.nodes.length, 12);
-      expect(paths.inner.nodes.length, 12);
-      expect(paths.fillColors.length, 12);
-      expect(paths.fillGradients.length, 12);
-      expect(paths.generateBorderPaths(rect).length, 12);
-    });
-
-    test('removing overlapping points keeps everything aligned', () {
-      const shape = RoundedRectangleShapeBorder(
-          borderSides: RectangleBorderSides.only(
-              top: DynamicBorderSide(width: 3, color: red),
-              left: DynamicBorderSide(width: 5, gradient: linearGradient)));
-      for (final size in const [Size(100, 60), Size(10, 10), Size(100, 0)]) {
-        final rect = Offset.zero & size;
-        final paths = borderPaths(rect, shape)..removeOverlappingPaths();
-        final length = paths.outer.nodes.length;
-        expect(length, lessThanOrEqualTo(12));
-        expect(paths.inner.nodes.length, length);
-        expect(paths.fillColors.length, length);
-        expect(paths.fillGradients.length, length);
-        expect(paths.generateBorderPaths(rect).length, length);
-      }
-    });
-  });
-
   group('geometry utilities', () {
     test('arcToCubicBezier', () {
       const rect = Rect.fromLTWH(0, 0, 100, 100);
@@ -232,12 +190,6 @@ void main() {
     test('triangles', () {
       expect(getThirdSideLength(3, 4, pi / 2), closeTo(5, 1e-9));
       expect(getThirdAngle(3, 4, 5), closeTo(pi / 2, 1e-9));
-    });
-
-    test('rotateList', () {
-      expect(rotateList([1, 2, 3, 4], 1), [2, 3, 4, 1]);
-      expect(rotateList([1, 2, 3, 4], -1), [4, 1, 2, 3]);
-      expect(rotateList([], 3), isEmpty);
     });
 
     test('extensions', () {

@@ -188,41 +188,41 @@ Accepts a DynamicPath instance to draw a custom path border. Right now only stra
 
 ## Shape Morphing
 
-Every shape in this package can be morphed into one another, including the border side(s). Hence the name of this package. To morph between two shapes you first need to create a ShapeBorderTween:
+Every shape in this package can turn into any other one, including its border. Hence the name of this package. It can also turn into Flutter's own shapes, such as a `StadiumBorder`.
+
+The widgets of Flutter that animate their shape do this for you, for example `AnimatedContainer`, `Card` and `Material`:
 ```dart
-MorphableShapeBorderTween shapeBorderTween =
-        MorphableShapeBorderTween(begin: beginShapeBorder, end: endShapeBorder);
+AnimatedContainer(
+  duration: const Duration(milliseconds: 400),
+  width: 120,
+  height: 120,
+  decoration: ShapeDecoration(
+    color: Colors.indigo,
+    shape: isFavorite ? const StarShapeBorder() : const CircleShapeBorder(),
+  ),
+);
+```
+If the shape changes again while it is still on its way, it goes on from what you see.
+
+If you have your own animation, get the shape at any time **t** (from 0 to 1) from a tween:
+```dart
+final tween = MorphableShapeBorderTween(begin: beginShape, end: endShape);
+ShapeBorder? shape = tween.lerp(t);
+```
+Flutter can't morph all of its own shapes into each other. `MorphShapeBorder.lerp` can:
+```dart
+ShapeBorder shape = MorphShapeBorder.lerp(
+    BeveledRectangleBorder(borderRadius: BorderRadius.circular(20)),
+    const StarBorder(), t);
 ```
 
-Then you can get the intermediate shapes at progress **t**(from 0 to 1) by calling:
+A corner turns into the corner that fits best, and what is symmetric in both shapes almost always stays symmetric on the way. The way back looks the same as the way there. Finding out what belongs together usually takes less than a millisecond. It happens in the first frame, and again only if the size changes a lot.
 
-```dart
-ShapeBorder intermediate=shapeBorderTween.lerp(t);
-```
-
-For an explanation and demonstration of the morphing algorithm, take a look at this
-[Medium post](https://kevinvan.medium.com/creating-morphable-shapes-in-flutter-a-complete-rewrite-ac899bfe4222).
-
-Below are some showcases of the shape morphing process. Most shapes can be morphed in a natural fashion.
+If a shape has holes or several parts, its longest outline turns into the other shape. The rest shrinks into its middle, unless the other shape has the same parts. A border that only its shape can draw, such as that of a `LinearBorder` or of a `ShapeBorder` you wrote yourself, fades out while the outline morphs.
 
 ![morph](https://i.imgur.com/Ic9xJeN.gif)
 
 ![morph2](https://i.imgur.com/j7k4wL6.gif)
-
-There are three morph methods to choose when you create your tween.
-```dart
-MorphableShapeBorderTween shapeBorderTween =
-        MorphableShapeBorderTween(begin: startBorder, end: endBorder, 
-        method: MorphMethod.auto);
-```
-The MorphMethod.weighted tries to use as little control
-points as possible to do the morphing and takes into account the length of each side of a shape. The MorphMethod.unweighted uses more points  
-but do not utilize the length information. The MorphMethod.auto will choose either
-one of the two methods based on some geometric criteria to make the morphing
-process to look more natural. The auto method generally works well, but you can
-try other ones if the morphing looks weird.
-
-Shapes with the same geometry can be morphed faster and in a more consistent way. For example, rectangles and rounded rectangles, or polygons with the same number of sides. For other shapes, the morphing takes more time and may not look great especially for two very distinct shapes.
 
 ## Shape Serialization
 

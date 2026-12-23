@@ -1,6 +1,7 @@
 import 'dart:ui' show lerpDouble;
 
 import 'package:morphable_shape/src/common_includes.dart';
+import 'package:morphable_shape/src/utils/lerp_gradient.dart';
 
 ///An enhanced BorderSide class.
 ///Supports gradient, different strokeJoin and strokeCap
@@ -122,46 +123,24 @@ class DynamicBorderSide {
     if (t == 0.0) return a;
     if (t == 1.0) return b;
     final double width = lerpDouble(a.width, b.width, t) ?? 0.0;
+    // Curves that overshoot.
     if (width < 0.0) return DynamicBorderSide.none;
-    if (a.style == b.style) {
-      return DynamicBorderSide(
-        color: Color.lerp(a.color, b.color, t)!,
-        gradient: Gradient.lerp(a.gradient, b.gradient, t),
-        width: width,
-        style: a.style,
-        // == b.style
-        begin: Dimension.lerp(a.begin, b.begin, t),
-        end: a.end == null && b.end == null
-            ? null
-            : Dimension.lerp(
-                a.end ?? 100.toPercentLength, b.end ?? 100.toPercentLength, t),
-        shift: Dimension.lerp(a.shift, b.shift, t),
-        strokeCap: t < 0.5 ? a.strokeCap : b.strokeCap,
-        strokeJoin: t < 0.5 ? a.strokeJoin : b.strokeJoin,
-      );
-    }
-    Color colorA, colorB;
-    switch (a.style) {
-      case BorderStyle.solid:
-        colorA = a.color;
-        break;
-      case BorderStyle.none:
-        colorA = a.color.withAlpha(0x00);
-        break;
-    }
-    switch (b.style) {
-      case BorderStyle.solid:
-        colorB = b.color;
-        break;
-      case BorderStyle.none:
-        colorB = b.color.withAlpha(0x00);
-        break;
-    }
+    // A side that is not drawn fades in or out with the look of the other one.
+    final isDrawnA = a.style != BorderStyle.none;
+    final isDrawnB = b.style != BorderStyle.none;
+    final Color colorA =
+        isDrawnA || !isDrawnB ? a.color : b.color.withAlpha(0x00);
+    final Color colorB =
+        isDrawnB || !isDrawnA ? b.color : a.color.withAlpha(0x00);
     return DynamicBorderSide(
       color: Color.lerp(colorA, colorB, t)!,
-      gradient: Gradient.lerp(a.gradient, b.gradient, t),
+      gradient: isDrawnA == isDrawnB
+          ? lerpGradient(a.gradient, b.gradient, a.color, b.color, t)
+          : isDrawnA
+              ? a.gradient
+              : b.gradient,
       width: width,
-      style: BorderStyle.solid,
+      style: isDrawnA || isDrawnB ? BorderStyle.solid : BorderStyle.none,
       begin: Dimension.lerp(a.begin, b.begin, t),
       end: a.end == null && b.end == null
           ? null

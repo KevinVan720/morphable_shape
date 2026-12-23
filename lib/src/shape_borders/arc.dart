@@ -79,6 +79,10 @@ class ArcShapeBorder extends OutlinedShapeBorder {
       radius = size.height / 2 * tan(theta3) + arcHeight;
     }
 
+    // An arc has the same number of nodes in every size, unless it is more than
+    // half a circle.
+    final splits = theta3 < 0 ? 3 : 2;
+
     List<DynamicNode> nodes = [];
 
     if (arcHeight == 0) {
@@ -99,7 +103,7 @@ class ArcShapeBorder extends OutlinedShapeBorder {
           double startAngle = pi + theta3;
           double sweepAngle = pi - 2 * theta3;
 
-          nodes.addArc(circleRect, startAngle, sweepAngle);
+          nodes.addArc(circleRect, startAngle, sweepAngle, splitTimes: splits);
           nodes.add(DynamicNode(position: Offset(size.width, size.height)));
           nodes.add(DynamicNode(position: Offset(0.0, size.height)));
         } else {
@@ -110,7 +114,7 @@ class ArcShapeBorder extends OutlinedShapeBorder {
           double startAngle = pi - theta3;
           double sweepAngle = pi - 2 * theta3;
 
-          nodes.addArc(circleRect, startAngle, -sweepAngle);
+          nodes.addArc(circleRect, startAngle, -sweepAngle, splitTimes: splits);
           nodes.add(DynamicNode(position: Offset(size.width, size.height)));
           nodes.add(DynamicNode(position: Offset(0.0, size.height)));
         }
@@ -126,7 +130,7 @@ class ArcShapeBorder extends OutlinedShapeBorder {
 
           nodes.add(DynamicNode(position: Offset(0.0, 0.0)));
           nodes.add(DynamicNode(position: Offset(size.width, 0.0)));
-          nodes.addArc(circleRect, startAngle, sweepAngle);
+          nodes.addArc(circleRect, startAngle, sweepAngle, splitTimes: splits);
         } else {
           Rect circleRect = Rect.fromCenter(
               center: Offset(size.width / 2, size.height - arcHeight + radius),
@@ -136,7 +140,7 @@ class ArcShapeBorder extends OutlinedShapeBorder {
           double sweepAngle = pi - 2 * theta3;
           nodes.add(DynamicNode(position: Offset(0.0, 0.0)));
           nodes.add(DynamicNode(position: Offset(size.width, 0.0)));
-          nodes.addArc(circleRect, startAngle, -sweepAngle);
+          nodes.addArc(circleRect, startAngle, -sweepAngle, splitTimes: splits);
         }
         break;
       case ShapeSide.left:
@@ -150,7 +154,7 @@ class ArcShapeBorder extends OutlinedShapeBorder {
           nodes.add(DynamicNode(position: Offset(arcHeight, 0.0)));
           nodes.add(DynamicNode(position: Offset(size.width, 0.0)));
           nodes.add(DynamicNode(position: Offset(size.width, size.height)));
-          nodes.addArc(circleRect, startAngle, sweepAngle);
+          nodes.addArc(circleRect, startAngle, sweepAngle, splitTimes: splits);
         } else {
           Rect circleRect = Rect.fromCenter(
               center: Offset(arcHeight - radius, size.height / 2),
@@ -161,7 +165,7 @@ class ArcShapeBorder extends OutlinedShapeBorder {
           nodes.add(DynamicNode(position: Offset(0.0, 0.0)));
           nodes.add(DynamicNode(position: Offset(size.width, 0.0)));
           nodes.add(DynamicNode(position: Offset(size.width, size.height)));
-          nodes.addArc(circleRect, startAngle, -sweepAngle);
+          nodes.addArc(circleRect, startAngle, -sweepAngle, splitTimes: splits);
         }
         break;
       case ShapeSide.right: //right
@@ -172,7 +176,7 @@ class ArcShapeBorder extends OutlinedShapeBorder {
               height: 2 * radius);
           double startAngle = -(pi / 2 - theta3);
           double sweepAngle = pi - 2 * theta3;
-          nodes.addArc(circleRect, startAngle, sweepAngle);
+          nodes.addArc(circleRect, startAngle, sweepAngle, splitTimes: splits);
           nodes.add(DynamicNode(position: Offset(0.0, size.height)));
           nodes.add(DynamicNode(position: Offset(0.0, 0.0)));
         } else {
@@ -182,7 +186,7 @@ class ArcShapeBorder extends OutlinedShapeBorder {
               height: 2 * radius);
           double startAngle = -(pi / 2 + theta3);
           double sweepAngle = pi - 2 * theta3;
-          nodes.addArc(circleRect, startAngle, -sweepAngle);
+          nodes.addArc(circleRect, startAngle, -sweepAngle, splitTimes: splits);
           nodes.add(DynamicNode(position: Offset(0.0, size.height)));
           nodes.add(DynamicNode(position: Offset(0.0, 0.0)));
         }

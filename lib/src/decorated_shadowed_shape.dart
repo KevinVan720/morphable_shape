@@ -126,22 +126,16 @@ class _ClipInsetShapeShadowPainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     for (final ShapeShadow element in shadows ?? const <ShapeShadow>[]) {
-      Rect rect = Rect.fromLTRB(0, 0, size.width, size.height)
-          .deflate(element.spreadRadius)
-          .expandToInclude(Rect.zero);
+      final box = Offset.zero & size;
+      // What the shadow leaves free. A large one leaves nothing.
+      final rect = box.deflate(element.spreadRadius);
+      final outerRect = box.inflate(element.blurRadius);
 
-      Rect outerRect = Rect.fromLTRB(0, 0, size.width, size.height)
-          .inflate(element.blurRadius);
-
-      var paint = element.toPaint()
-        ..shader = element.gradient?.createShader(rect);
-      Path clipPath;
-      if (rect.isEmpty) {
-        clipPath = Path()..moveTo(rect.center.dx, rect.center.dy);
-      } else {
-        clipPath =
-            clipper.getClip(rect.size).shift(element.offset + rect.topLeft);
-      }
+      final paint = element.toPaint()
+        ..shader = element.gradient?.createShader(rect.isEmpty ? box : rect);
+      final clipPath = rect.isEmpty
+          ? Path()
+          : clipper.getClip(rect.size).shift(element.offset + rect.topLeft);
       Path outerPath = Path()
         ..moveTo(outerRect.topLeft.dx, outerRect.topLeft.dy)
         ..lineTo(outerRect.topRight.dx, outerRect.topRight.dy)
@@ -196,7 +190,8 @@ class _ShapeBorderPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_ShapeBorderPainter oldDelegate) {
-    return oldDelegate.border != border;
+    return oldDelegate.border != border ||
+        oldDelegate.textDirection != textDirection;
   }
 }
 

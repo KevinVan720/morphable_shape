@@ -6,7 +6,6 @@ export 'preset_shape_map.dart';
 export 'src/animated_decorated_shadowd_shape.dart';
 export 'src/decorated_shadowed_shape.dart';
 export 'src/dynamic_path/dynamic_path.dart';
-export 'src/dynamic_path/dynamic_path_morph.dart';
 export 'src/morphable_shape_border.dart';
 export 'src/morphable_shape_border_tween.dart';
 export 'src/parse_json.dart';

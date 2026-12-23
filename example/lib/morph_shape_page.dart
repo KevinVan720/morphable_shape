@@ -25,7 +25,6 @@ class _MorphShapePageState extends State<MorphShapePage>
   double? shapeWidth;
   double? shapeHeight;
 
-  MorphMethod method = MorphMethod.auto;
   bool showControl = true;
   int durationInSec = 3;
 
@@ -73,8 +72,8 @@ class _MorphShapePageState extends State<MorphShapePage>
         (min(screenSize.width, screenSize.height) * 0.8).clamp(200.0, 600.0);
     final double shapeHeight = this.shapeHeight ??= shapeWidth;
 
-    MorphableShapeBorderTween shapeBorderTween = MorphableShapeBorderTween(
-        begin: beginShapeBorder, end: endShapeBorder, method: method);
+    MorphableShapeBorderTween shapeBorderTween =
+        MorphableShapeBorderTween(begin: beginShapeBorder, end: endShapeBorder);
 
     return Scaffold(
         appBar: AppBar(
@@ -116,14 +115,14 @@ class _MorphShapePageState extends State<MorphShapePage>
                   child: AnimatedBuilder(
                       animation: animation,
                       builder: (BuildContext context, Widget? child) {
-                        double t = animation.value;
+                        final shape = shapeBorderTween.lerp(animation.value)!;
                         return Center(
                             child: Stack(
                           children: [
                             DecoratedShadowedShape(
                               decoration:
                                   BoxDecoration(color: Colors.amberAccent),
-                              shape: shapeBorderTween.lerp(t),
+                              shape: shape,
                               child: SizedBox(
                                 width: shapeWidth,
                                 height: shapeHeight,
@@ -131,16 +130,14 @@ class _MorphShapePageState extends State<MorphShapePage>
                             ),
                             showControl
                                 ? CustomPaint(
-                                    painter: MorphControlPointsPainter(
-                                        DynamicPathMorph.lerpPaths(
-                                                t,
-                                                shapeBorderTween
-                                                    .data!.beginOuterPath,
-                                                shapeBorderTween
-                                                    .data!.endOuterPath)
-                                            .nodes
-                                            .map((e) => e.position)
-                                            .toList()),
+                                    painter: MorphControlPointsPainter([
+                                      for (final node in shape
+                                          .generateOuterDynamicPath(
+                                              Offset.zero &
+                                                  Size(shapeWidth, shapeHeight))
+                                          .nodes)
+                                        node.position,
+                                    ]),
                                     child: SizedBox(
                                       width: shapeWidth,
                                       height: shapeHeight,
@@ -157,48 +154,6 @@ class _MorphShapePageState extends State<MorphShapePage>
             Positioned(
                 right: 20,
                 top: 20,
-                child: SizedBox(
-                  width: 240,
-                  height: 40,
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      Text(
-                        "Morph Method: ",
-                        style: TextStyle(
-                          color: Colors.white,
-                          fontWeight: FontWeight.bold,
-                          letterSpacing: 1.2,
-                        ),
-                      ),
-                      DropdownButton<MorphMethod>(
-                        iconSize: 18,
-                        isDense: true,
-                        dropdownColor: Colors.grey,
-                        value: method,
-                        onChanged: (MorphMethod? newValue) {
-                          setState(() {
-                            method = newValue ?? method;
-                          });
-                        },
-                        items: MorphMethod.values.map((e) {
-                          return DropdownMenuItem<MorphMethod>(
-                            value: e,
-                            child: Text(
-                              e.name,
-                              style: TextStyle(
-                                color: Colors.white,
-                              ),
-                            ),
-                          );
-                        }).toList(),
-                      ),
-                    ],
-                  ),
-                )),
-            Positioned(
-                right: 20,
-                top: 60,
                 child: SizedBox(
                   width: 240,
                   height: 40,
@@ -225,7 +180,7 @@ class _MorphShapePageState extends State<MorphShapePage>
                 )),
             Positioned(
                 right: 20,
-                top: 100,
+                top: 60,
                 child: SizedBox(
                   width: 240,
                   height: 40,

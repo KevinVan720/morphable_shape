@@ -1,3 +1,6 @@
+import 'dart:ui' show PictureRecorder;
+
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -30,6 +33,37 @@ void main() {
         paintShape(entry.value, const Rect.fromLTWH(5, 5, 0, 300));
         paintShape(entry.value, const Rect.fromLTWH(5, 5, 0.5, 0.5));
       });
+    }
+  });
+
+  test('painting leaves the canvas as it was', () {
+    const side = BorderSide(color: red, width: 6);
+    final shapes = <ShapeBorder>[
+      ...sampleShapes().values,
+      const StadiumBorder(side: side),
+      const CircleBorder(side: side) + const CircleBorder(side: side),
+      LinearBorder.bottom(side: side),
+      const Border(top: side),
+    ];
+    const rect = Rect.fromLTWH(10, 20, 120, 80);
+    for (int i = 0; i < shapes.length; i++) {
+      for (final other in [1, 7, 20]) {
+        final morph = MorphShapeBorder.lerp(
+            shapes[i], shapes[(i + other) % shapes.length], 0.4);
+        final recorder = PictureRecorder();
+        final canvas = Canvas(recorder)
+          ..translate(3, 4)
+          ..clipRect(const Rect.fromLTWH(0, 0, 200, 200));
+        final layers = canvas.getSaveCount();
+        final transform = canvas.getTransform();
+        final clip = canvas.getLocalClipBounds();
+        shapes[i].paint(canvas, rect, textDirection: TextDirection.ltr);
+        morph.paint(canvas, rect, textDirection: TextDirection.ltr);
+        expect(canvas.getSaveCount(), layers, reason: '$morph');
+        expect(canvas.getTransform(), transform, reason: '$morph');
+        expect(canvas.getLocalClipBounds(), clip, reason: '$morph');
+        recorder.endRecording().dispose();
+      }
     }
   });
 
@@ -129,6 +163,104 @@ void main() {
     });
   });
 
+  group('an updated widget looks like a new one:', () {
+    const star = StarShapeBorder(corners: 5, border: solidBorder);
+    const decoration = BoxDecoration(color: green);
+    const widget = DecoratedShadowedShape(
+      shape: star,
+      shadows: shadows,
+      insetShadows: insetShadows,
+      decoration: decoration,
+    );
+    const directional = DecoratedShadowedShape(
+      shape: RoundedRectangleBorder(
+        borderRadius:
+            BorderRadiusDirectional.only(topStart: Radius.circular(40)),
+        side: BorderSide(color: blue, width: 5),
+      ),
+      decoration: decoration,
+    );
+    for (final (name, before, after, direction) in const [
+      (
+        'its shape',
+        widget,
+        DecoratedShadowedShape(
+          shape: CircleShapeBorder(border: solidBorder),
+          shadows: shadows,
+          insetShadows: insetShadows,
+          decoration: decoration,
+        ),
+        TextDirection.ltr,
+      ),
+      (
+        'its border',
+        widget,
+        DecoratedShadowedShape(
+          shape: StarShapeBorder(corners: 5, border: gradientBorder),
+          shadows: shadows,
+          insetShadows: insetShadows,
+          decoration: decoration,
+        ),
+        TextDirection.ltr,
+      ),
+      (
+        'its shadows',
+        widget,
+        DecoratedShadowedShape(
+          shape: star,
+          shadows: [ShapeShadow(color: blue, offset: Offset(6, 6))],
+          insetShadows: insetShadows,
+          decoration: decoration,
+        ),
+        TextDirection.ltr,
+      ),
+      (
+        'its inner shadows',
+        widget,
+        DecoratedShadowedShape(
+          shape: star,
+          shadows: shadows,
+          insetShadows: [ShapeShadow(color: red, offset: Offset(8, 8))],
+          decoration: decoration,
+        ),
+        TextDirection.ltr,
+      ),
+      (
+        'the text direction',
+        directional,
+        directional,
+        TextDirection.rtl,
+      ),
+    ]) {
+      testWidgets(name, (tester) async {
+        const boundary = ValueKey('boundary');
+        Future<List<int>> draw(Widget widget, TextDirection direction,
+            {Key? key}) async {
+          await tester.pumpWidget(Directionality(
+            key: key,
+            textDirection: direction,
+            child: Center(
+              child: RepaintBoundary(
+                key: boundary,
+                child: SizedBox(width: 120, height: 90, child: widget),
+              ),
+            ),
+          ));
+          final image = await imageOf(tester, boundary);
+          final bytes = await tester.runAsync(() => image.toByteData());
+          image.dispose();
+          return bytes!.buffer.asUint8List();
+        }
+
+        final old = await draw(before, TextDirection.ltr);
+        final updated = await draw(after, direction);
+        final created = await draw(after, direction, key: UniqueKey());
+        expect(listEquals(created, old), isFalse, reason: 'It has to change.');
+        expect(listEquals(updated, created), isTrue);
+      });
+    }
+  });
+
   group('widgets', () {
     for (final entry in sampleShapes().entries) {
       testWidgets('DecoratedShadowedShape with ${entry.key}', (tester) async {
@@ -190,6 +322,53 @@ void main() {
       expect(clip.contains(const Offset(2, 2)), isFalse);
     });
 
+    testWidgets('an inner shadow is as wide on each side', (tester) async {
+      Future<List<Color>> colors(double spread, List<Offset> places) async {
+        const key = ValueKey('shadow');
+        await pumpCentered(
+          tester,
+          RepaintBoundary(
+            key: key,
+            child: DecoratedShadowedShape(
+              shape: const RectangleShapeBorder(),
+              decoration: const BoxDecoration(color: green),
+              insetShadows: [ShapeShadow(color: blue, spreadRadius: spread)],
+              child: const SizedBox(width: 100, height: 80),
+            ),
+          ),
+        );
+        final image = await imageOf(tester, key);
+        final bytes = (await tester.runAsync(() => image.toByteData()))!;
+        return [
+          for (final place in places)
+            Color.fromARGB(
+              bytes.getUint8(
+                  (place.dy.toInt() * 100 + place.dx.toInt()) * 4 + 3),
+              bytes.getUint8((place.dy.toInt() * 100 + place.dx.toInt()) * 4),
+              bytes.getUint8(
+                  (place.dy.toInt() * 100 + place.dx.toInt()) * 4 + 1),
+              bytes.getUint8(
+                  (place.dy.toInt() * 100 + place.dx.toInt()) * 4 + 2),
+            ),
+        ];
+      }
+
+      const edges = [
+        Offset(8, 40), Offset(91, 40), Offset(50, 8), Offset(50, 71), //
+      ];
+      const inside = [
+        Offset(11, 40), Offset(88, 40), Offset(50, 11), Offset(50, 68), //
+      ];
+      expect(await colors(10, edges), everyElement(blue));
+      expect(await colors(10, inside), everyElement(green));
+      // Nothing is left of the shape.
+      for (final spread in const [40.0, 45.0, 1000.0]) {
+        expect(await colors(spread, [...inside, const Offset(50, 40)]),
+            everyElement(blue));
+      }
+      expect(await colors(-10, edges), everyElement(green));
+    });
+
     testWidgets('Material and ClipPath accept the shapes', (tester) async {
       for (final shape in sampleShapes().values) {
         await tester.pumpWidget(MaterialApp(
@@ -214,6 +393,31 @@ void main() {
         ));
         expect(tester.takeException(), isNull);
       }
+    });
+
+    testWidgets('Material and Card morph them', (tester) async {
+      Widget page(ShapeBorder shape) => MaterialApp(
+            home: Column(children: [
+              Expanded(child: Material(shape: shape)),
+              Expanded(child: Card(shape: shape)),
+            ]),
+          );
+      await tester.pumpWidget(page(const CircleShapeBorder()));
+      await tester.pumpWidget(page(const StarShapeBorder()));
+      await tester.pump(const Duration(milliseconds: 100));
+      final shapes = tester
+          .widgetList<PhysicalShape>(find.byType(PhysicalShape))
+          .map((widget) => (widget.clipper as ShapeBorderClipper).shape)
+          .whereType<MorphShapeBorder>()
+          .toList();
+      expect(shapes, hasLength(2));
+      for (final shape in shapes) {
+        expect(shape.begin, const CircleShapeBorder());
+        expect(shape.end, const StarShapeBorder());
+        expect(shape.t, inExclusiveRange(0, 1));
+      }
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
     });
 
     testWidgets('right to left', (tester) async {

@@ -72,7 +72,7 @@ void main() {
     await tester.pump(const Duration(milliseconds: 100));
     final halfway = currentShape(tester).shape as MorphShapeBorder;
     expect(halfway.t, closeTo(0.5, 0.01));
-    expect(halfway.morphData.end, sampleShapes()['RoundedRectangle.borders']);
+    expect(halfway.end, sampleShapes()['RoundedRectangle.borders']);
     await pumpThrough(tester);
     expect(ended, 1);
 
@@ -82,8 +82,14 @@ void main() {
     expect(currentShape(tester).insetShadows, isEmpty);
   });
 
-  testWidgets('every morph method animates', (tester) async {
+  testWidgets('every morph method still compiles and animates', (tester) async {
     for (final method in MorphMethod.values) {
+      final tween = MorphableShapeBorderTween(
+          begin: const StarShapeBorder(),
+          end: const CircleShapeBorder(),
+          method: method);
+      expect(tween.method, method);
+      expect(tween.lerp(0.5), isA<MorphShapeBorder>());
       await tester
           .pumpWidget(animated(shape: const StarShapeBorder(), method: method));
       await tester.pumpWidget(

@@ -1,0 +1,314 @@
+import 'dart:collection';
+import 'dart:math';
+import 'dart:typed_data';
+
+import 'package:flutter/foundation.dart'
+    show kDebugMode, listEquals, visibleForTesting;
+import 'package:flutter/painting.dart';
+import 'package:morphable_shape/src/morph/known_shapes.dart';
+import 'package:morphable_shape/src/morph/outline.dart';
+import 'package:morphable_shape/src/morph/outline_match.dart';
+import 'package:morphable_shape/src/morph/ruler.dart';
+import 'package:morphable_shape/src/morph/shape_outline.dart';
+import 'package:morphable_shape/src/ui_data_classes/dynamic_border_side.dart';
+import 'package:morphable_shape/src/utils/lerp_gradient.dart';
+
+/// The outlines of two shapes in one size, cut into the same number of pieces.
+class MorphOutlines {
+  MorphOutlines._(this.size, OutlineMatch match, this._begin, this._end)
+      : _outer =
+            _Morphing(match.begin.cut(_begin.outer), match.end.cut(_end.outer)),
+        _edge = _between(match, _begin, _end, (shape) => shape.edge),
+        _inner = _between(match, _begin, _end, (shape) => shape.inner),
+        _beginStart = _placeIn(match.begin, _begin.start),
+        _endStart = _placeIn(match.end, _end.start),
+        _beginFills = _begin.fills == null
+            ? null
+            : [
+                for (int i = 0; i < match.length; i++)
+                  _begin.fills![match.begin.segmentOf(i)],
+              ],
+        _endFills = _end.fills == null
+            ? null
+            : [
+                for (int i = 0; i < match.length; i++)
+                  _end.fills![match.end.segmentOf(i)],
+              ];
+
+  /// The edge of a border. A shape that doesn't have it uses its outline.
+  static _Morphing? _between(OutlineMatch match, ShapeOutline begin,
+      ShapeOutline end, Outline? Function(ShapeOutline shape) edgeOf) {
+    final a = edgeOf(begin), b = edgeOf(end);
+    if (a == null && b == null) return null;
+    return _Morphing(
+        match.begin.cut(a ?? begin.outer), match.end.cut(b ?? end.outer));
+  }
+
+  static (int, double)? _placeIn(OutlineCuts cuts, (int, double)? place) =>
+      place == null ? null : cuts.pieceAt(place.$1, place.$2);
+
+  final Size size;
+  final ShapeOutline _begin, _end;
+  final _Morphing _outer;
+  final _Morphing? _edge, _inner;
+  final (int, double)? _beginStart, _endStart;
+  final List<BorderFill?>? _beginFills, _endFills;
+
+  ShapeOutline _at(double t) {
+    final outer = _outer.at(t);
+    return ShapeOutline(
+      outer,
+      others: _othersAt(t),
+      side: DynamicBorderSide.lerp(_begin.side, _end.side, t),
+      strokeAlign: _strokeAlignAt(t),
+      start: _startAt(t, outer),
+      edge: _edge?.at(t),
+      inner: _inner?.at(t),
+      fills: _fillsAt(t),
+      ownBorders: [
+        for (final (shape, opacity) in _begin.ownBorders)
+          if (t < 1) (shape, opacity * min(1, 1 - t)),
+        for (final (shape, opacity) in _end.ownBorders)
+          if (t > 0) (shape, opacity * min(1, t)),
+      ],
+    );
+  }
+
+  /// The other contours turn into each other if both shapes have the same ones.
+  /// Otherwise they shrink into their middle, or grow out of it.
+  List<(Outline, bool)> _othersAt(double t) {
+    if (_others case final others?) {
+      return [
+        for (int i = 0; i < others.length; i++)
+          (others[i].at(t), _begin.others[i].$2),
+      ];
+    }
+    return [
+      for (final (outline, isHole) in _begin.others)
+        if (t < 1) (outline.shrink(min(1, 1 - t)), isHole),
+      for (final (outline, isHole) in _end.others)
+        if (t > 0) (outline.shrink(min(1, t)), isHole),
+    ];
+  }
+
+  late final List<_Morphing>? _others = () {
+    List<Object> kinds(ShapeOutline shape) => [
+          for (final (outline, isHole) in shape.others)
+            (outline.length, outline.signedArea > 0, isHole),
+        ];
+    if (!listEquals(kinds(_begin), kinds(_end))) return null;
+    return [
+      for (int i = 0; i < _begin.others.length; i++)
+        _Morphing(_begin.others[i].$1, _end.others[i].$1),
+    ];
+  }();
+
+  /// The start of a border moves along the outline, the shorter way around.
+  (int, double)? _startAt(double t, Outline outline) {
+    final begin = _beginStart, end = _endStart;
+    if (begin == null || end == null) return begin ?? end;
+    final ruler = Ruler(outline);
+    final from = ruler.shareAt(begin.$1, begin.$2);
+    final way = ruler.shareAt(end.$1, end.$2) - from;
+    return ruler.locate((from + (way - way.roundToDouble()) * t) % 1.0);
+  }
+
+  double _strokeAlignAt(double t) {
+    // A border that fades in is where it will be.
+    if (_begin.side.style == BorderStyle.none) return _end.strokeAlign;
+    if (_end.side.style == BorderStyle.none) return _begin.strokeAlign;
+    return (_begin.strokeAlign + (_end.strokeAlign - _begin.strokeAlign) * t)
+        .clamp(-1, 1);
+  }
+
+  List<BorderFill?>? _fillsAt(double t) {
+    final begin = _beginFills, end = _endFills;
+    if (begin == null && end == null) return null;
+    // A border that becomes a line gets its color.
+    BorderFill? line(DynamicBorderSide side) =>
+        side.style == BorderStyle.none ? null : (side.color, side.gradient);
+    return [
+      for (int i = 0; i < _outer.length; i++)
+        _lerpFill(
+            begin?[i] ?? line(_begin.side), end?[i] ?? line(_end.side), t),
+    ];
+  }
+
+  static BorderFill? _lerpFill(BorderFill? a, BorderFill? b, double t) {
+    if (a == b) return a;
+    // A side that is not drawn fades in or out with the look of the other one.
+    if (a == null) return _fade(b!, t);
+    if (b == null) return _fade(a, 1 - t);
+    return (
+      Color.lerp(a.$1, b.$1, t)!,
+      lerpGradient(a.$2, b.$2, a.$1, b.$1, t),
+    );
+  }
+
+  static BorderFill _fade(BorderFill fill, double opacity) => (
+        fill.$1.withValues(alpha: fill.$1.a * opacity.clamp(0, 1)),
+        fill.$2,
+      );
+
+  /// The outline on the way from [begin] to [end] in the given [size].
+  ///
+  /// Everything that takes long is kept for the next frames, and for other
+  /// widgets with the same shapes.
+  static ShapeOutline of(ShapeBorder begin, ShapeBorder end, double t,
+      Size size, TextDirection? textDirection) {
+    final key = _Shapes(begin, end, textDirection);
+    final morph = _cache.remove(key) ?? _Morph(key);
+    _cache[key] = morph..lastUse = ++_uses;
+    _forgetOld();
+    return morph.outlinesIn(size)._at(morph.shapes.begin == begin ? t : 1 - t);
+  }
+
+  /// The morph that was not used for the longest time is the first one.
+  static final LinkedHashMap<_Shapes, _Morph> _cache = LinkedHashMap();
+  static int _uses = 0;
+
+  static const int _usualMorphs = 64, _maxMorphs = 512;
+
+  /// Forgets morphs that are over.
+  ///
+  /// Those on the screen are used in every frame. They are kept even if there
+  /// are many of them, as each frame would have to start all over otherwise.
+  static void _forgetOld() {
+    while (_cache.length > _usualMorphs) {
+      final (key, morph) = (_cache.keys.first, _cache.values.first);
+      final isOver = _uses - morph.lastUse > 16 * _cache.length;
+      if (!isOver && _cache.length <= _maxMorphs) return;
+      // A shape that was changed can't be found any more.
+      if (_cache.remove(key) == null) return _cache.clear();
+    }
+  }
+
+  /// The number of morphs that are kept.
+  @visibleForTesting
+  static int get cacheLength => _cache.length;
+
+  /// Forgets all morphs.
+  @visibleForTesting
+  static void clearCache() => _cache.clear();
+}
+
+/// An outline that turns into another one, piece by piece.
+class _Morphing {
+  _Morphing(this.begin, this.end);
+
+  final Outline begin, end;
+  late final Uint8List _smooth = Outline.smoothNodes(begin, end);
+
+  int get length => begin.length;
+
+  Outline at(double t) => Outline.lerp(begin, end, t, _smooth);
+}
+
+/// Two shapes, no matter which one comes first: the way back is the same.
+class _Shapes {
+  const _Shapes(this.begin, this.end, this.textDirection);
+
+  final ShapeBorder begin, end;
+  final TextDirection? textDirection;
+
+  @override
+  bool operator ==(Object other) =>
+      other is _Shapes &&
+      other.textDirection == textDirection &&
+      (other.begin == begin && other.end == end ||
+          other.begin == end && other.end == begin);
+
+  @override
+  int get hashCode =>
+      Object.hash(Object.hashAllUnordered([begin, end]), textDirection);
+}
+
+/// What is known about the way from one shape to another.
+class _Morph {
+  _Morph(this.shapes);
+
+  final _Shapes shapes;
+  final List<_SizedMatch> _matches = [];
+
+  /// How many times any morph was used before this one was used last.
+  int lastUse = 0;
+
+  static const int _maxMatches = 3;
+
+  MorphOutlines outlinesIn(Size size) {
+    // A hot reload can change shapes that are not known.
+    if (!kDebugMode || isKnownShape(shapes.begin) && isKnownShape(shapes.end)) {
+      for (final match in _matches) {
+        final outlines = match.find(size);
+        if (outlines != null) return outlines;
+      }
+    }
+    final begin = ShapeOutline.of(shapes.begin, size, shapes.textDirection);
+    final end = ShapeOutline.of(shapes.end, size, shapes.textDirection);
+    // If only the size has changed, the same places still belong together.
+    // Otherwise a shape that is resized while it morphs could jump.
+    _SizedMatch? nearest;
+    for (final match in _matches) {
+      if (match.fits(begin.outer, end.outer, size) &&
+          (nearest == null ||
+              match.distanceTo(size) < nearest.distanceTo(size))) {
+        nearest = match;
+      }
+    }
+    if (nearest == null) {
+      final isDirect = begin.outer.length == end.outer.length &&
+          haveSameNodes(shapes.begin, shapes.end);
+      nearest = _SizedMatch(isDirect
+          ? OutlineMatch.nodeByNode(begin.outer.length)
+          : OutlineMatch.find(begin.outer, end.outer, size));
+      _matches.add(nearest);
+      if (_matches.length > _maxMatches) _matches.removeAt(0);
+    }
+    return nearest.add(size, begin, end);
+  }
+}
+
+/// A match, and the outlines of the last sizes it was used in.
+class _SizedMatch {
+  _SizedMatch(this._match);
+
+  final OutlineMatch _match;
+  final List<MorphOutlines> _recent = [];
+
+  /// Shadows are drawn in other sizes than their shape.
+  static const int _maxSizes = 4;
+
+  MorphOutlines? find(Size size) {
+    for (int i = 0; i < _recent.length; i++) {
+      if (_recent[i].size != size) continue;
+      final outlines = _recent.removeAt(i);
+      _recent.add(outlines);
+      return outlines;
+    }
+    return null;
+  }
+
+  MorphOutlines add(Size size, ShapeOutline begin, ShapeOutline end) {
+    final outlines = MorphOutlines._(size, _match, begin, end);
+    _recent.add(outlines);
+    if (_recent.length > _maxSizes) _recent.removeAt(0);
+    return outlines;
+  }
+
+  /// Whether this match can be used for two outlines in a new [size].
+  bool fits(Outline begin, Outline end, Size size) =>
+      _match.begin.outlineLength == begin.length &&
+      _match.end.outlineLength == end.length &&
+      distanceTo(size) < 0.5;
+
+  /// How much a [size] differs from the ones this match was used in.
+  double distanceTo(Size size) {
+    double change(double a, double b) =>
+        (a - b).abs() < 8 ? 0 : max(a, b) / max(1, min(a, b)) - 1;
+    return [
+      for (final outlines in _recent)
+        max(change(outlines.size.width, size.width),
+            change(outlines.size.height, size.height)),
+    ].reduce(min);
+  }
+}
