@@ -44,6 +44,7 @@ Future<void> expectPicture(
   final image = await recorder
       .endRecording()
       .toImage(width, max(1, (rows * cell.height).ceil()));
+  addTearDown(image.dispose);
 
   final file = File('test/pictures/$name.png');
   Future<void> save(File file) async {
@@ -57,6 +58,8 @@ Future<void> expectPicture(
   expect(file.existsSync(), isTrue, reason: '${file.path} is missing.');
   final codec = await ui.instantiateImageCodec(file.readAsBytesSync());
   final expected = (await codec.getNextFrame()).image;
+  codec.dispose();
+  addTearDown(expected.dispose);
   expect((image.width, image.height), (expected.width, expected.height),
       reason: 'The number of drawings in ${file.path} has changed.');
   final a = (await image.toByteData())!, b = (await expected.toByteData())!;

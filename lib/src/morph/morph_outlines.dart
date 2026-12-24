@@ -166,7 +166,7 @@ class MorphOutlines {
     _cache[key] = morph..lastUse = ++_uses;
     _forgetOld();
     return morph
-        .outlinesIn(size)
+        .outlinesIn(size, goal: end)
         ._at(morph.shapes.begin == begin ? t : 1 - t, ownSideOf(shape));
   }
 
@@ -240,38 +240,61 @@ class _Morph {
   /// How many times any morph was used before this one was used last.
   int lastUse = 0;
 
-  static const int _maxMatches = 3;
+  static const int _maxMatches = 8;
 
-  MorphOutlines outlinesIn(Size size) {
+  /// The outlines in a [size], for a widget whose shape turns into [goal].
+  ///
+  /// The object of its [goal] says which widget it is. So it keeps its match, even
+  /// while another one with the same two shapes is just as large. Only widgets
+  /// that share this object, such as a constant, are told apart by their size.
+  MorphOutlines outlinesIn(Size size, {required ShapeBorder goal}) {
+    final own = [
+      for (final match in _matches)
+        if (match.goals[goal] != null) match,
+    ];
     // A hot reload can change shapes that are not known.
     if (!kDebugMode || isKnownShape(shapes.begin) && isKnownShape(shapes.end)) {
-      for (final match in _matches) {
+      for (final match in own.isEmpty ? _matches : own) {
         final outlines = match.find(size);
-        if (outlines != null) return outlines;
+        if (outlines == null) continue;
+        match.goals[goal] = true;
+        return outlines;
       }
     }
     final begin = ShapeOutline.of(shapes.begin, size, shapes.textDirection);
     final end = ShapeOutline.of(shapes.end, size, shapes.textDirection);
-    // If only the size has changed, the same places still belong together.
-    // Otherwise a shape that is resized while it morphs could jump.
+    final match = _nearest(own, size, begin, end) ??
+        _nearest(_matches, size, begin, end) ??
+        _create(size, begin, end);
+    match.goals[goal] = true;
+    return match.add(size, begin, end);
+  }
+
+  /// The match that was used in the most similar size, if it can be used again.
+  ///
+  /// If only the size has changed, the same places still belong together.
+  /// Otherwise a shape that is resized while it morphs could jump.
+  static _SizedMatch? _nearest(List<_SizedMatch> matches, Size size,
+      ShapeOutline begin, ShapeOutline end) {
     _SizedMatch? nearest;
-    for (final match in _matches) {
+    for (final match in matches) {
       if (match.fits(begin.outer, end.outer, size) &&
-          (nearest == null ||
-              match.distanceTo(size) < nearest.distanceTo(size))) {
+          (nearest == null || match.stepTo(size) < nearest.stepTo(size))) {
         nearest = match;
       }
     }
-    if (nearest == null) {
-      final isDirect = begin.outer.length == end.outer.length &&
-          haveSameNodes(shapes.begin, shapes.end);
-      nearest = _SizedMatch(isDirect
-          ? OutlineMatch.nodeByNode(begin.outer.length)
-          : OutlineMatch.find(begin.outer, end.outer, size));
-      _matches.add(nearest);
-      if (_matches.length > _maxMatches) _matches.removeAt(0);
-    }
-    return nearest.add(size, begin, end);
+    return nearest;
+  }
+
+  _SizedMatch _create(Size size, ShapeOutline begin, ShapeOutline end) {
+    final isDirect = begin.outer.length == end.outer.length &&
+        haveSameNodes(shapes.begin, shapes.end);
+    final match = _SizedMatch(isDirect
+        ? OutlineMatch.nodeByNode(begin.outer.length)
+        : OutlineMatch.find(begin.outer, end.outer, size));
+    _matches.add(match);
+    if (_matches.length > _maxMatches) _matches.removeAt(0);
+    return match;
   }
 }
 
@@ -282,8 +305,12 @@ class _SizedMatch {
   final OutlineMatch _match;
   final List<MorphOutlines> _recent = [];
 
-  /// Shadows are drawn in other sizes than their shape.
-  static const int _maxSizes = 4;
+  /// What the shapes of the widgets that use this match turn into.
+  final Expando<bool> goals = Expando();
+
+  /// Widgets with the same shapes can have different sizes, and shadows are
+  /// drawn in other sizes than their shape.
+  static const int _maxSizes = 12;
 
   MorphOutlines? find(Size size) {
     for (int i = 0; i < _recent.length; i++) {
@@ -307,6 +334,12 @@ class _SizedMatch {
       _match.begin.outlineLength == begin.length &&
       _match.end.outlineLength == end.length &&
       distanceTo(size) < 0.5;
+
+  /// How many pixels it is to a [size] from the nearest one of the last sizes.
+  double stepTo(Size size) => [
+        for (final MorphOutlines(size: last) in _recent)
+          (last.width - size.width).abs() + (last.height - size.height).abs(),
+      ].reduce(min);
 
   /// How much a [size] differs from the ones this match was used in.
   double distanceTo(Size size) {

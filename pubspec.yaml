@@ -1,6 +1,6 @@
 name: morphable_shape
 description: Shapes for Flutter that morph into each other, such as stars, polygons, bubbles and arrows. They work in Flutter's own widgets, with any border.
-version: 3.0.0
+version: 3.0.1
 repository: https://github.com/KevinVan720/morphable_shape
 issue_tracker: https://github.com/KevinVan720/morphable_shape/issues
 topics:
@@ -34,5 +34,6 @@ dev_dependencies:
   flutter_test:
     sdk: flutter
   flutter_lints: ">=5.0.0 <7.0.0"
+  leak_tracker_flutter_testing: ^3.0.8
 
 flutter:

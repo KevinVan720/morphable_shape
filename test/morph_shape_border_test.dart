@@ -648,6 +648,65 @@ void main() {
       expect(distanceBetween(after([large, small]), near), lessThan(0.01));
     });
 
+    group('is not mixed up with that of other widgets', () {
+      /// The outline of each box in each frame, if all of them move together.
+      List<List<Outline>> filmsOf(
+          List<(ShapeBorder, ShapeBorder, Size, Size)> boxes) {
+        MorphOutlines.clearCache();
+        final films = [for (final _ in boxes) <Outline>[]];
+        for (int frame = 1; frame < 20; frame++) {
+          final t = frame / 20;
+          for (final (i, (begin, end, from, to)) in boxes.indexed) {
+            films[i].add(outlineOf(
+                MorphShapeBorder(begin: begin, end: end, t: t),
+                Size.lerp(from, to, t)!));
+          }
+        }
+        return films;
+      }
+
+      void expectLikeAlone(List<(ShapeBorder, ShapeBorder, Size, Size)> boxes) {
+        for (final (i, film) in filmsOf(boxes).indexed) {
+          final alone = filmsOf([boxes[i]]).single;
+          for (final (frame, outline) in film.indexed) {
+            expect(distanceBetween(outline, alone[frame]), lessThan(0.01),
+                reason: 'box $i, frame $frame');
+          }
+        }
+      }
+
+      test('that are resized in other ways', () {
+        expectLikeAlone([
+          for (final (from, to) in const [
+            (Size(80, 110), Size(190, 210)),
+            (Size(20, 50), Size(120, 110)),
+            (Size(40, 200), Size(200, 150)),
+          ])
+            (
+              const StarBorder(),
+              RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+              from,
+              to
+            ),
+        ]);
+      });
+
+      test('that go the other way', () {
+        const small = Size(82, 48), large = Size(294, 48);
+        const a = TrapezoidShapeBorder(), b = StadiumBorder();
+        expectLikeAlone(const [(a, b, small, large), (b, a, large, small)]);
+      });
+
+      test('that have the same constants, and almost the same size', () {
+        final samples = sampleShapes();
+        final a = samples['Trapezoid.left']!, b = samples['Triangle.custom']!;
+        expectLikeAlone([
+          (a, b, const Size(100, 80), const Size(130, 80)),
+          (a, b, const Size(170, 80), const Size(131, 80)),
+        ]);
+      });
+    });
+
     test('is each outline, as long as its shape is there', () {
       const star = StarShapeBorder();
       final morph = MorphShapeBorder(begin: star, end: box, t: 0.5);
