@@ -4,6 +4,7 @@ import 'dart:ui' show lerpDouble;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/painting.dart';
 import 'package:flutter_class_parser/flutter_class_parser.dart';
+import 'package:morphable_shape/src/utils/lerp_color.dart';
 import 'package:morphable_shape/src/utils/lerp_gradient.dart';
 
 /// A [BoxShadow] that can have a gradient.
@@ -86,7 +87,7 @@ class ShapeShadow extends BoxShadow {
     if (begin == null) return end?.scale(t);
     if (end == null) return begin.scale(1 - t);
     return ShapeShadow(
-      color: Color.lerp(begin.color, end.color, t)!,
+      color: lerpColor(begin.color, end.color, t),
       offset: Offset.lerp(begin.offset, end.offset, t)!,
       blurRadius: max(0, lerpDouble(begin.blurRadius, end.blurRadius, t)!),
       spreadRadius: lerpDouble(begin.spreadRadius, end.spreadRadius, t)!,

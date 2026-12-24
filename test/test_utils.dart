@@ -180,6 +180,23 @@ Future<ui.Image> imageOf(WidgetTester tester, Key key) async {
   return (await tester.runAsync(boundary.toImage))!;
 }
 
+/// Whether a color looks like the [expected] one. Nobody can see the hue of one that
+/// is almost transparent.
+Matcher looksLike(Color expected, {int tolerance = 6}) => predicate<Color>(
+      (color) =>
+          // ignore: deprecated_member_use
+          (color.alpha - expected.alpha).abs() <= tolerance &&
+          // ignore: deprecated_member_use
+          (color.alpha < 8 ||
+              // ignore: deprecated_member_use
+              (color.red - expected.red).abs() <= 2 * tolerance &&
+                  // ignore: deprecated_member_use
+                  (color.green - expected.green).abs() <= 2 * tolerance &&
+                  // ignore: deprecated_member_use
+                  (color.blue - expected.blue).abs() <= 2 * tolerance),
+      'looks like $expected',
+    );
+
 bool isFiniteOffset(Offset offset) => offset.dx.isFinite && offset.dy.isFinite;
 
 /// Every node and control point of [path] is finite and within [rect]

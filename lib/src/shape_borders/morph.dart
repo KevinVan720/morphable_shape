@@ -3,8 +3,10 @@ import 'dart:math';
 import 'package:flutter/painting.dart';
 import 'package:morphable_shape/src/dynamic_path/dynamic_path.dart';
 import 'package:morphable_shape/src/morph/frozen_shape.dart';
+import 'package:morphable_shape/src/morph/known_shapes.dart';
 import 'package:morphable_shape/src/morph/shape_outline.dart';
 import 'package:morphable_shape/src/morphable_shape_border.dart';
+import 'package:morphable_shape/src/shape_borders/rounded_rectangle.dart';
 import 'package:morphable_shape/src/ui_data_classes/dynamic_border_side.dart';
 import 'package:morphable_shape/src/utils/scaled_side.dart';
 
@@ -49,6 +51,9 @@ class MorphShapeBorder extends MorphableShapeBorder {
       _ownSide ?? DynamicBorderSide.lerp(_sideOf(begin), _sideOf(end), t);
 
   static BorderSide _sideOf(ShapeBorder shape) => switch (shape) {
+        // This one doesn't use the alignment.
+        ContinuousRectangleBorder(:final side) =>
+          side.copyWith(strokeAlign: BorderSide.strokeAlignCenter),
         OutlinedBorder(:final side) || FrozenShape(:final side) => side,
         BoxBorder(isUniform: true, :final top) => top,
         _ => BorderSide.none,
@@ -62,11 +67,17 @@ class MorphShapeBorder extends MorphableShapeBorder {
   static ShapeBorder lerp(ShapeBorder begin, ShapeBorder end, double t) {
     if (t == 0 || begin == end) return begin;
     if (t == 1) return end;
-    if (begin is MorphShapeBorder) {
+    // A border that goes all the way around can't turn into the lines that a shape
+    // draws on its own. Both fade instead.
+    bool hasOwnSide(ShapeBorder shape) =>
+        shape is MorphShapeBorder && shape._ownSide != null;
+    final canGoOn = hasOwnSide(begin) == hasOwnSide(end) ||
+        hasOneSide(begin) && hasOneSide(end);
+    if (begin is MorphShapeBorder && canGoOn) {
       final to = begin._shareOf(end);
       if (to != null) return begin._lerpTo(end, to, t);
     }
-    if (end is MorphShapeBorder) {
+    if (end is MorphShapeBorder && canGoOn) {
       final from = end._shareOf(begin);
       if (from != null) return end._lerpTo(begin, from, 1 - t);
     }
@@ -155,3 +166,17 @@ class MorphShapeBorder extends MorphableShapeBorder {
 
 /// What takes the place of the borders of both shapes of a [morph], if anything.
 BorderSide? ownSideOf(MorphShapeBorder morph) => morph._ownSide;
+
+/// Whether the side of a [shape] says everything about its border. Some shapes draw
+/// their own lines instead, for example only one at the bottom.
+bool hasOneSide(ShapeBorder shape) => switch (shape) {
+      MorphShapeBorder(:final begin, :final end) =>
+        shape._ownSide != null || hasOneSide(begin) && hasOneSide(end),
+      FrozenShape(:final hasOnlySide) => hasOnlySide,
+      RoundedRectangleShapeBorder(:final borderSides) => borderSides == null,
+      BoxBorder(:final isUniform) => isUniform,
+      LinearBorder() => false,
+      // Flutter draws two lines for this one.
+      BeveledRectangleBorder(:final side) => side.style == BorderStyle.none,
+      _ => isKnownShape(shape),
+    };

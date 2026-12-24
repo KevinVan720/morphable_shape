@@ -261,6 +261,32 @@ void main() {
       }
     });
 
+    test('does not turn a border into lines that a shape draws on its own', () {
+      const own = BorderSide(width: 9, color: green);
+      double tOf(ShapeBorder shape) => (shape as MorphShapeBorder).t;
+      final halfway = MorphShapeBorder.lerp(star, circle, 0.4);
+      final frozen = FrozenShape.of(halfway as MorphShapeBorder);
+      final morph = MorphShapeBorder.lerp(frozen, box, 0.5) as MorphShapeBorder;
+      // This border can turn into the one of the box.
+      expect(tOf(MorphShapeBorder.lerp(morph.copyWith(side: own), box, 0.5)),
+          0.75);
+      for (final lines in [
+        const LinearBorder(),
+        FrozenShape.of(MorphShapeBorder.lerp(const LinearBorder(), circle, 0.4)
+            as MorphShapeBorder),
+      ]) {
+        final other = MorphShapeBorder.lerp(lines, box, 0.5);
+        expect(tOf(MorphShapeBorder.lerp(other, box, 0.5)), 0.75);
+        final around = (other as MorphShapeBorder).copyWith(side: own);
+        final next = MorphShapeBorder.lerp(around, lines, 0.5);
+        expect((next as MorphShapeBorder).begin, around);
+        // Both have one.
+        final on = (MorphShapeBorder.lerp(lines, box, 0.7) as MorphShapeBorder)
+            .copyWith(side: solidBorder);
+        expect(tOf(MorphShapeBorder.lerp(around, on, 0.5)), closeTo(0.6, 1e-9));
+      }
+    });
+
     test('has a side between the two borders', () {
       BorderSide sideOf(ShapeBorder shape) =>
           MorphShapeBorder(begin: shape, end: box, t: 0).side;

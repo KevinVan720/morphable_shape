@@ -110,21 +110,6 @@ class _Distances {
   }
 }
 
-Matcher looksLike(Color expected, {int tolerance = 6}) => predicate<Color>(
-      (color) =>
-          // ignore: deprecated_member_use
-          (color.alpha - expected.alpha).abs() <= tolerance &&
-          // ignore: deprecated_member_use
-          (color.alpha < 8 ||
-              // ignore: deprecated_member_use
-              (color.red - expected.red).abs() <= 2 * tolerance &&
-                  // ignore: deprecated_member_use
-                  (color.green - expected.green).abs() <= 2 * tolerance &&
-                  // ignore: deprecated_member_use
-                  (color.blue - expected.blue).abs() <= 2 * tolerance),
-      'looks like $expected',
-    );
-
 void main() {
   const size = Size(120, 80);
   const nothing = Color(0x00000000);
@@ -202,6 +187,28 @@ void main() {
         }
       });
     }
+
+    test('that was replaced by another one', () async {
+      const own = BorderSide(color: blue, width: 5);
+      for (final MapEntry(key: name, value: shape) in shapes.entries) {
+        for (final lines in [
+          shape,
+          MorphShapeBorder(begin: shape, end: others.first, t: 0.4),
+        ]) {
+          final around =
+              MorphShapeBorder(begin: shape, end: others.first, t: 0.4)
+                  .copyWith(side: own);
+          for (final (from, to) in [(around, lines), (lines, around)]) {
+            for (final (still, t) in [(from, 1e-4), (to, 1 - 1e-4)]) {
+              final next = MorphShapeBorder.lerp(from, to, t);
+              expect((await draw(next)).differenceTo(await draw(still)),
+                  lessThan(100),
+                  reason: '$name: $next');
+            }
+          }
+        }
+      }
+    });
 
     test('that was interrupted', () async {
       for (final shape in shapes.values) {
@@ -791,10 +798,12 @@ void main() {
           const MorphShapeBorder(begin: translucentSides, end: other, t: 0.5));
       expect(
           picture.at(const Offset(60, 5)), looksLike(const Color(0xC0FF0000)));
-      expect(picture.at(const Offset(110, 40)),
-          looksLike(const Color(0xC0808000)));
       expect(
-          picture.at(const Offset(60, 75)), looksLike(const Color(0xC0800080)));
+          picture.at(const Offset(110, 40)),
+          // The more opaque side counts twice as much.
+          looksLike(const Color(0xC055AA00)));
+      expect(
+          picture.at(const Offset(60, 75)), looksLike(const Color(0xC05500AA)));
       expect(picture.at(const Offset(100, 40)), looksLike(nothing));
     });
 
@@ -908,6 +917,31 @@ void main() {
           expect(lerpGradient(a, b, red, blue, 1)!.colors, b.colors);
         }
       }
+    });
+
+    test('does not mix in colors that nobody can see', () {
+      const nothing = Color(0x00000000);
+      Color half(Color color) => color.withValues(alpha: 0.5);
+      for (final (make, kind) in <(Gradient Function(List<Color>), Type)>[
+        ((colors) => LinearGradient(colors: colors), LinearGradient),
+        ((colors) => RadialGradient(colors: colors), RadialGradient),
+        ((colors) => SweepGradient(colors: colors), SweepGradient),
+      ]) {
+        final between = lerpGradient(
+            make([red, nothing]), make([nothing, red]), red, red, 0.5)!;
+        expect(between.runtimeType, kind);
+        expect(between.colors, [looksLike(half(red)), looksLike(half(red))]);
+        // With more colors on one side.
+        final more = lerpGradient(
+            make([red, red, red]), make([nothing, blue]), red, red, 0.5)!;
+        expect(more.colors.first, looksLike(half(red)));
+        expect(more.colors.last, looksLike(Color.lerp(red, blue, 0.5)!));
+        expect(more.stops, [0, 0.5, 1]);
+      }
+      // A single color takes the place of both, and it isn't darker either.
+      final middle = lerpGradient(const LinearGradient(colors: [red, nothing]),
+          const RadialGradient(colors: [nothing, red]), red, red, 0.5)!;
+      expect(middle.colors, everyElement(looksLike(half(red))));
     });
 
     test('fades gradients it does not know', () {

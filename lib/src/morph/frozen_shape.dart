@@ -11,6 +11,7 @@ class FrozenShape extends ShapeBorder {
   FrozenShape._(MorphShapeBorder morph)
       : _looks = _Looks(morph),
         side = morph.side,
+        hasOnlySide = hasOneSide(morph),
         dimensions = morph.dimensions,
         relative = relativeOf(morph);
 
@@ -38,6 +39,9 @@ class FrozenShape extends ShapeBorder {
   final _Looks _looks;
 
   final BorderSide side;
+
+  /// Whether there is nothing more to the border than this [side].
+  final bool hasOnlySide;
 
   /// A shape of this package that has the same nodes, if there is one.
   final MorphableShapeBorder? relative;
