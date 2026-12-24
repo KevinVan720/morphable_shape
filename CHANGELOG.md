@@ -1,3 +1,7 @@
+## [3.0.1] - 12.23.2026
+
+- Widgets that morph between the same two shapes no longer disturb each other. If they were resized at the same time, the outline of one of them could jump.
+
 ## [3.0.0] - 12.23.2026
 
 Sizes are plain numbers, shapes fit into all widgets of Flutter, and morphs are
