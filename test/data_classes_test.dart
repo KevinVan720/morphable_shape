@@ -61,6 +61,28 @@ void main() {
       expect(side.strokeAlign, -0.5);
     });
 
+    test('lerp does not mix in a color that nobody can see', () {
+      const white = BorderSide(color: Color(0xFFFFFFFF));
+      const nothing = BorderSide(color: Color(0x00000000));
+      for (final t in [0.1, 0.5, 0.9]) {
+        expect(DynamicBorderSide.lerp(nothing, white, t).color,
+            looksLike(const Color(0xFFFFFFFF).withValues(alpha: t)));
+        expect(DynamicBorderSide.lerp(white, nothing, t).color,
+            looksLike(const Color(0xFFFFFFFF).withValues(alpha: 1 - t)));
+      }
+      // The more opaque one counts more.
+      final red25 = BorderSide(color: red.withValues(alpha: 0.25));
+      expect(
+          DynamicBorderSide.lerp(red25, const BorderSide(color: blue), 0.5)
+              .color,
+          looksLike(Color.lerp(red, blue, 0.8)!.withValues(alpha: 0.625)));
+      // Curves can overshoot.
+      expect(DynamicBorderSide.lerp(nothing, white, 1.2).color,
+          looksLike(const Color(0xFFFFFFFF)));
+      expect(DynamicBorderSide.lerp(nothing, white, -0.2).color.a, 0);
+      expect(DynamicBorderSide.lerp(nothing, nothing, 0.5).color.a, 0);
+    });
+
     test('lerp does not go too far in a curve that overshoots', () {
       const outside = DynamicBorderSide(
           strokeAlign: BorderSide.strokeAlignOutside, beginFraction: 0.5);
@@ -230,6 +252,13 @@ void main() {
       expect(ShapeShadow.lerp(a, b, 0.6)!.blurStyle, BlurStyle.outer);
       expect(ShapeShadow.lerp(null, b, 0.5)!.blurRadius, 2);
       expect(ShapeShadow.lerp(a, null, 0.5)!.blurRadius, 1);
+    });
+
+    test('lerp does not mix in a color that nobody can see', () {
+      const nothing = BoxShadow(color: Color(0x00FFFFFF));
+      expect(
+          ShapeShadow.lerp(nothing, const BoxShadow(color: blue), 0.5)!.color,
+          looksLike(blue.withValues(alpha: 0.5)));
     });
 
     test('lerp with the shadows of Flutter', () {

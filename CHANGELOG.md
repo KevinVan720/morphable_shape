@@ -1,3 +1,9 @@
+## [3.0.2] - 12.24.2026
+
+- Colors count as much as they can be seen, as in CSS. A white border or shadow that appears from `Colors.transparent` is no longer gray on the way.
+- If a morph got another `side`, and moves on to a shape that draws its own lines, like a `LinearBorder`, both fade. Before, the `side` disappeared all of a sudden at the end.
+- It also works with newer versions of animated_box_decoration than 0.0.9.
+
 ## [3.0.1] - 12.23.2026
 
 - Widgets that morph between the same two shapes no longer disturb each other. If they were resized at the same time, the outline of one of them could jump.

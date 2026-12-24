@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/painting.dart';
 import 'package:flutter_class_parser/flutter_class_parser.dart';
 import 'package:morphable_shape/src/utils/fractions.dart';
+import 'package:morphable_shape/src/utils/lerp_color.dart';
 import 'package:morphable_shape/src/utils/lerp_gradient.dart';
 import 'package:morphable_shape/src/utils/saved_shape.dart';
 
@@ -165,7 +166,7 @@ class DynamicBorderSide extends BorderSide {
     if (width < 0) return none;
     double lerp(double a, double b) => lerpDouble(a, b, t)!.clamp(0, 1);
     return DynamicBorderSide(
-      color: Color.lerp(begin.color, end.color, t)!,
+      color: lerpColor(begin.color, end.color, t),
       width: width,
       style: begin.style,
       strokeAlign:

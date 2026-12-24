@@ -12,6 +12,7 @@ import 'package:morphable_shape/src/morph/ruler.dart';
 import 'package:morphable_shape/src/morph/shape_outline.dart';
 import 'package:morphable_shape/src/shape_borders/morph.dart';
 import 'package:morphable_shape/src/ui_data_classes/dynamic_border_side.dart';
+import 'package:morphable_shape/src/utils/lerp_color.dart';
 import 'package:morphable_shape/src/utils/lerp_gradient.dart';
 
 /// The outlines of two shapes in one size, cut into the same number of pieces.
@@ -144,7 +145,7 @@ class MorphOutlines {
     if (a == null) return _fade(b!, t);
     if (b == null) return _fade(a, 1 - t);
     return (
-      Color.lerp(a.$1, b.$1, t)!,
+      lerpColor(a.$1, b.$1, t),
       lerpGradient(a.$2, b.$2, a.$1, b.$1, t),
     );
   }
