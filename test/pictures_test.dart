@@ -304,6 +304,7 @@ void main() {
             ),
           ));
           final image = await imageOf(tester, const ValueKey('picture'));
+          addTearDown(image.dispose);
           drawings['$name, $kind, ${isInside ? 'inside' : 'outside'}'] =
               (canvas, size) =>
                   canvas.drawImage(image, const Offset(-10, -10), Paint());
