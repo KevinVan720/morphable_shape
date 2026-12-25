@@ -20,6 +20,37 @@ class _Pair {
   final double pHalf, qHalf;
 }
 
+/// What it costs to turn a step of one outline into a step of another one.
+class _Costs {
+  _Costs(this.p, this.q, Size size)
+      : values = Float64List(p.x.length * q.x.length) {
+    final Samples(:x, :y, :dx, :dy) = q;
+    final scale =
+        4 / max(1e-9, size.width * size.width + size.height * size.height);
+    for (int i = 0, at = 0; i < count; i++) {
+      final px = p.x[i], py = p.y[i], pdx = p.dx[i], pdy = p.dy[i];
+      for (int j = 0; j < count; j++) {
+        final a = px - x[j], b = py - y[j];
+        final cos = pdx * dx[j] + pdy * dy[j];
+        values[at++] =
+            (a * a + b * b) * scale + _directionWeight * (1 - cos) / 2;
+      }
+    }
+  }
+
+  static const double _directionWeight = 0.35;
+
+  final Samples p, q;
+
+  /// One row for each step of p.
+  final Float64List values;
+
+  /// The number of steps of each outline.
+  int get count => p.x.length;
+
+  double of(int i, int j) => values[i % count * count + j % count];
+}
+
 /// Finds out which places of two outlines should turn into each other.
 ///
 /// It first looks for the way around both outlines on which the points move and
@@ -37,7 +68,6 @@ class Matcher {
   /// quarters are made of whole steps.
   static const int _count = 120;
 
-  static const double _directionWeight = 0.35;
   static const double _turnWeight = 0.5;
   static const double _stretchWeight = 0.02;
 
@@ -49,20 +79,14 @@ class Matcher {
   /// Where the steps start.
   double _pStart = 0, _qStart = 0;
 
-  late Samples _ps, _qs;
-
-  /// What it costs to turn a step of p into a step of q.
-  final Float64List _costs = Float64List(_count * _count);
-
   /// The places at which the two outlines have to be cut.
   (OutlineCuts, OutlineCuts) match() {
     // Shapes that share an axis are matched along it, to stay symmetric.
-    final parts = _startAtAxis();
-    _ps = Samples(p, _pStart, _count);
-    _qs = Samples(q, _qStart, _count);
-    _computeCosts();
+    final parts = _startAtAxis(), count = _count ~/ parts;
+    final costs = _Costs(Samples(p, _pStart, count, _count),
+        Samples(q, _qStart, count, _count), size);
     final way =
-        parts == 1 ? _solveAround() : _mirror(_solve(0, 0, _count ~/ parts).$2);
+        parts == 1 ? _solveAround(costs) : _mirror(_solve(costs, 0, 0).$2);
     final pairs = _findPairs(way, [
       if (parts > 1)
         for (int i = 0; i < parts; i++)
@@ -110,15 +134,18 @@ class Matcher {
   double? _axis(Ruler ruler, {required bool vertical}) {
     const n = 2 * _count;
     final center = vertical ? size.width / 2 : size.height / 2;
+    final walk = Walk(ruler);
     // On which side of the axis the outline is, and how far away from it.
     double side(double share) {
-      final point = ruler.at(share);
+      final point = (walk..goTo(share)).point;
       return (vertical ? point.dx : point.dy) - center;
     }
 
     bool isMirrored(double share) {
+      final back = Walk(ruler);
       for (int d = 1; d < _count; d += 2) {
-        final a = ruler.at(share + d / n), b = ruler.at(share - d / n);
+        final a = (walk..goTo(share + d / n)).point;
+        final b = (back..goTo(share - d / n)).point;
         final along = vertical ? a.dy - b.dy : a.dx - b.dx;
         final across = (vertical ? a.dx + b.dx : a.dy + b.dy) - 2 * center;
         if (max(along.abs(), across.abs()) > size.shortestSide * 0.02) {
@@ -144,106 +171,107 @@ class Matcher {
     return null;
   }
 
-  void _computeCosts() {
-    final scale =
-        4 / max(1e-9, size.width * size.width + size.height * size.height);
-    for (int i = 0, at = 0; i < _count; i++) {
-      final x = _ps.x[i], y = _ps.y[i], dx = _ps.dx[i], dy = _ps.dy[i];
-      for (int j = 0; j < _count; j++) {
-        final a = x - _qs.x[j], b = y - _qs.y[j];
-        final cos = dx * _qs.dx[j] + dy * _qs.dy[j];
-        _costs[at++] =
-            (a * a + b * b) * scale + _directionWeight * (1 - cos) / 2;
-      }
-    }
-  }
-
-  double _cost(int i, int j) => _costs[(i % _count) * _count + j % _count];
-
-  /// The cheapest way through [count] steps of both outlines, from step [i0] of p
-  /// and step [j0] of q.
-  (double, List<_Place>) _solve(int i0, int j0, int count) {
-    final width = count + 4;
+  /// The cheapest way through all steps that have [costs], from step [i0] of p and
+  /// step [j0] of q.
+  ///
+  /// This is by far the most work, so it only uses numbers, and no functions that
+  /// share variables.
+  (double, List<_Place>) _solve(_Costs costs, int i0, int j0) {
+    final _Costs(:count, :values, p: Samples(angle: p), :q) = costs;
     final band = max(4, count * 2 ~/ 5);
-    // Three empty rows and columns, to not have to check the bounds.
-    final best = Float64List(width * width)
-      ..fillRange(0, width * width, double.infinity);
-    final from = Uint8List(width * width);
-    best[3 * width + 3] = 0;
-    final p = _ps.angle, q = _qs.angle;
+    // How much q turns in the last one, two and three steps.
+    final q1 = Float64List(count + 1);
+    final q2 = Float64List(count + 1), q3 = Float64List(count + 1);
+    for (int j = 1; j <= count; j++) {
+      final end = j0 + j - 1, angle = q.angle[end];
+      q1[j] = angle - q.angle[max(j0, end - 1)];
+      q2[j] = angle - q.angle[max(j0, end - 2)];
+      q3[j] = angle - q.angle[max(j0, end - 3)];
+    }
+    // What it costs to get to each step of q, for the current step of p and for
+    // the three before it.
+    Float64List now = _emptyRow(count)..[2] = 0, before1 = _emptyRow(count);
+    Float64List before2 = _emptyRow(count), before3 = _emptyRow(count);
+    final moves = Uint8List((count + 1) * (count + 1));
     for (int i = 1; i <= count; i++) {
-      final pi = i0 + i - 1;
-      final p1 = p[pi] - (i > 1 ? p[pi - 1] : p[pi]);
-      final p2 = i > 2 ? p[pi] - p[pi - 2] : p1;
-      final p3 = i > 3 ? p[pi] - p[pi - 3] : p2;
-      for (int j = max(1, i - band); j <= min(count, i + band); j++) {
-        final qj = j0 + j - 1;
-        final q1 = q[qj] - (j > 1 ? q[qj - 1] : q[qj]);
-        final q2 = j > 2 ? q[qj] - q[qj - 2] : q1;
-        final q3 = j > 3 ? q[qj] - q[qj - 3] : q2;
-        final at = (i + 3) * width + j + 3;
-        final here = _cost(pi, qj);
-        double value = double.infinity;
+      final unused = before3;
+      before3 = before2;
+      before2 = before1;
+      before1 = now;
+      unused.fillRange(0, count + 3, double.infinity);
+      now = unused;
+      final end = i0 + i - 1;
+      final p1 = p[end] - p[max(i0, end - 1)];
+      final p2 = p[end] - p[max(i0, end - 2)];
+      final p3 = p[end] - p[max(i0, end - 3)];
+      final row1 = end % count * count;
+      final row2 = (end - 1) % count * count, row3 = (end - 2) % count * count;
+      final first = max(1, i - band), last = min(count, i + band);
+      int k1 = (j0 + first - 1) % count;
+      int k2 = (k1 - 1) % count, k3 = (k1 - 2) % count;
+      for (int j = first; j <= last; j++) {
+        final here = values[row1 + k1], left = values[row1 + k2];
+        final up = values[row2 + k1], corner = values[row2 + k2];
+        // The same order as in _moves.
+        double least = before1[j + 1] + here + _turning(p1 - q1[j]);
         int move = 0;
-        void attempt(int m, double before, double cost, double turn) {
-          if (before == double.infinity) return;
-          final sum = before + cost + _turnWeight * turn.abs();
-          if (sum < value - 1e-12) {
-            value = sum;
-            move = m;
-          }
+        double cost = before1[j] +
+            ((here + left) * 0.75 + _stretchWeight) +
+            _turning(p1 - q2[j]);
+        if (cost < least - _same) {
+          least = cost;
+          move = 1;
         }
-
-        attempt(0, best[at - width - 1], here, p1 - q1);
-        final left = j > 1 ? _cost(pi, qj - 1) : here;
-        final up = i > 1 ? _cost(pi - 1, qj) : here;
-        attempt(1, best[at - width - 2], (here + left) * 0.75 + _stretchWeight,
-            p1 - q2);
-        attempt(2, best[at - 2 * width - 1],
-            (here + up) * 0.75 + _stretchWeight, p2 - q1);
-        if (j > 2) {
-          attempt(
-              3,
-              best[at - width - 3],
-              (here + left + _cost(pi, qj - 2)) * 2 / 3 + 2 * _stretchWeight,
-              p1 - q3);
+        cost = before2[j + 1] +
+            ((here + up) * 0.75 + _stretchWeight) +
+            _turning(p2 - q1[j]);
+        if (cost < least - _same) {
+          least = cost;
+          move = 2;
         }
-        if (i > 2) {
-          attempt(
-              4,
-              best[at - 3 * width - 1],
-              (here + up + _cost(pi - 2, qj)) * 2 / 3 + 2 * _stretchWeight,
-              p3 - q1);
+        cost = before1[j - 1] +
+            ((here + left + values[row1 + k3]) * 2 / 3 + 2 * _stretchWeight) +
+            _turning(p1 - q3[j]);
+        if (cost < least - _same) {
+          least = cost;
+          move = 3;
         }
-        if (i > 1 && j > 1) {
-          final corner = _cost(pi - 1, qj - 1);
-          if (j > 2) {
-            attempt(
-                5,
-                best[at - 2 * width - 3],
-                (here + left + corner + _cost(pi - 1, qj - 2)) * 0.625 +
-                    _stretchWeight,
-                p2 - q3);
-          }
-          if (i > 2) {
-            attempt(
-                6,
-                best[at - 3 * width - 2],
-                (here + up + corner + _cost(pi - 2, qj - 1)) * 0.625 +
-                    _stretchWeight,
-                p3 - q2);
-          }
+        cost = before3[j + 1] +
+            ((here + up + values[row3 + k1]) * 2 / 3 + 2 * _stretchWeight) +
+            _turning(p3 - q1[j]);
+        if (cost < least - _same) {
+          least = cost;
+          move = 4;
         }
-        best[at] = value;
-        from[at] = move;
+        cost = before2[j - 1] +
+            ((here + left + corner + values[row2 + k3]) * 0.625 +
+                _stretchWeight) +
+            _turning(p2 - q3[j]);
+        if (cost < least - _same) {
+          least = cost;
+          move = 5;
+        }
+        cost = before3[j] +
+            ((here + up + corner + values[row3 + k2]) * 0.625 +
+                _stretchWeight) +
+            _turning(p3 - q2[j]);
+        if (cost < least - _same) {
+          least = cost;
+          move = 6;
+        }
+        now[j + 2] = least;
+        moves[i * (count + 1) + j] = move;
+        k3 = k2;
+        k2 = k1;
+        k1 = k1 + 1 == count ? 0 : k1 + 1;
       }
     }
-    final cost = best[(count + 3) * width + count + 3];
+    final cost = now[count + 2];
     final way = <_Place>[];
     int i = count, j = count;
     while (i > 0 && j > 0 && cost < double.infinity) {
       way.add((_pStart + (i0 + i) / _count, _qStart + (j0 + j) / _count));
-      final (x, y) = _moves[from[(i + 3) * width + j + 3]];
+      final (x, y) = _moves[moves[i * (count + 1) + j]];
       i -= x;
       j -= y;
     }
@@ -251,13 +279,28 @@ class Matcher {
     return (cost, way.reversed.toList());
   }
 
+  /// Two more places at the start make it unnecessary to check the bounds.
+  static Float64List _emptyRow(int count) {
+    final row = Float64List(count + 3);
+    row.fillRange(0, count + 3, double.infinity);
+    return row;
+  }
+
+  /// What it costs if one outline turns more than the other one.
+  @pragma('vm:prefer-inline')
+  static double _turning(double turn) =>
+      _turnWeight * (turn < 0 ? -turn : turn);
+
+  /// Costs that are this close to each other are the same.
+  static const _same = 1e-12;
+
   /// The cheapest way around both outlines, if they have no axis in common.
-  List<_Place> _solveAround() {
+  List<_Place> _solveAround(_Costs costs) {
     // What it costs to only turn q by a number of steps.
     final turned = Float64List(_count);
-    for (int shift = 0; shift < _count; shift++) {
-      for (int i = 0; i < _count; i += 2) {
-        turned[shift] += _cost(i, i + shift);
+    for (int i = 0; i < _count; i += 2) {
+      for (int shift = 0; shift < _count; shift++) {
+        turned[shift] += costs.of(i, i + shift);
       }
     }
     final shifts = [
@@ -271,19 +314,19 @@ class Matcher {
     List<_Place> way = [];
     for (final shift in shifts.take(2)) {
       // Start in the middle of the part where the outlines are the closest.
-      double costAround(int i) {
-        double sum = 0;
-        for (int k = i - 6 + _count; k <= i + 6 + _count; k++) {
-          sum += _cost(k, k + shift);
-        }
-        return sum;
-      }
-
+      double closest = double.infinity;
       int start = 0;
-      for (int i = 1; i < _count; i++) {
-        if (costAround(i) < costAround(start)) start = i;
+      for (int i = 0; i < _count; i++) {
+        double sum = 0;
+        for (int k = i - 6; k <= i + 6; k++) {
+          sum += costs.of(k, k + shift);
+        }
+        if (sum < closest) {
+          closest = sum;
+          start = i;
+        }
       }
-      final (cost, found) = _solve(start, (start + shift) % _count, _count);
+      final (cost, found) = _solve(costs, start, (start + shift) % _count);
       if (cost < least) {
         least = cost;
         way = found;

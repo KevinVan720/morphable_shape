@@ -2,6 +2,7 @@ import 'dart:math';
 import 'dart:typed_data';
 import 'dart:ui' show Offset;
 
+import 'package:flutter/foundation.dart' show clampDouble;
 import 'package:morphable_shape/src/morph/outline.dart';
 
 /// Measures an outline by its length. A share of 0.25 is a quarter of the way
@@ -72,14 +73,7 @@ class Ruler {
 
   double _part(int step, double share) {
     final width = _shares[step + 1] - _shares[step];
-    return width <= 0
-        ? 0
-        : ((share - _shares[step]) / width).clamp(0.0, 1.0).toDouble();
-  }
-
-  Offset at(double share) {
-    final (segment, t) = locate(share - share.floorToDouble());
-    return outline.pointAt(segment, t);
+    return width <= 0 ? 0 : clampDouble((share - _shares[step]) / width, 0, 1);
   }
 
   /// A change of direction of more than this, in radians, is a corner.
@@ -146,20 +140,53 @@ class Ruler {
   }
 }
 
+/// Goes along an outline, from one place to the next one. If they are close to
+/// each other, this is much faster than [Ruler.locate].
+class Walk {
+  Walk(this._ruler);
+
+  final Ruler _ruler;
+  int _step = 0;
+  double _part = 0;
+
+  /// Goes to a [share] of the way around. Whole turns don't matter.
+  void goTo(double share) {
+    final shares = _ruler._shares, place = share - share.floorToDouble();
+    int step = _step;
+    while (step < shares.length - 2 && shares[step + 1] <= place) {
+      step++;
+    }
+    while (step > 0 && shares[step] > place) {
+      step--;
+    }
+    _step = step;
+    _part = _ruler._part(step, place);
+  }
+
+  int get _segment => _step ~/ Ruler._steps;
+  double get _position => (_step % Ruler._steps + _part) / Ruler._steps;
+
+  /// The place it is at.
+  Offset get point => _ruler.outline.pointAt(_segment, _position);
+
+  /// The direction in which the outline runs there.
+  Offset get direction => _ruler.outline.directionAt(_segment, _position);
+}
+
 /// Places and directions at the middle of evenly long steps of an outline.
 class Samples {
-  Samples(Ruler ruler, double start, int count)
+  /// Takes the first [count] of all the steps that go around the outline.
+  Samples(Ruler ruler, double start, int count, int all)
       : x = Float64List(count),
         y = Float64List(count),
         dx = Float64List(count),
         dy = Float64List(count),
-        angle = Float64List(count * 2 + 1) {
+        angle = Float64List(count == all ? count * 2 + 1 : count) {
     double last = 0;
+    final walk = Walk(ruler);
     for (int i = 0; i < count; i++) {
-      final share = start + (i + 0.5) / count;
-      final (segment, t) = ruler.locate(share - share.floorToDouble());
-      final point = ruler.outline.pointAt(segment, t);
-      final direction = ruler.outline.directionAt(segment, t);
+      walk.goTo(start + (i + 0.5) / all);
+      final point = walk.point, direction = walk.direction;
       x[i] = point.dx;
       y[i] = point.dy;
       dx[i] = direction.dx;
@@ -168,6 +195,7 @@ class Samples {
       turn -= (turn / (2 * pi)).roundToDouble() * 2 * pi;
       angle[i] = last += turn;
     }
+    if (count < all) return;
     // One more turn, to not have to start again at the first sample.
     double around = angle[0] - last;
     around -= (around / (2 * pi)).roundToDouble() * 2 * pi;

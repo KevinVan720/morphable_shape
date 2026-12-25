@@ -573,6 +573,38 @@ void main() {
     });
   });
 
+  test('a StarBorder is only stretched in another size', () {
+    for (final star in [
+      const StarBorder(),
+      const StarBorder(
+          points: 7, pointRounding: 0.4, valleyRounding: 0.3, rotation: 20),
+      const StarBorder(points: 5.5, innerRadiusRatio: 0.7, squash: 1),
+      const StarBorder(points: 4, rotation: 45, squash: 0.4),
+      const StarBorder.polygon(sides: 5, pointRounding: 0.5, squash: 0.6),
+    ]) {
+      final nodes = outlineOf(star, size).length;
+      for (final other in const [
+        Size(120, 200), Size(60, 60), Size(300, 40), Size(900, 700), //
+      ]) {
+        // The border makes no difference, and neither does another object.
+        for (final shape in [
+          star,
+          star.copyWith(side: const BorderSide(width: 5)),
+        ]) {
+          final outline = outlineOf(shape, other);
+          expect(outline.length, nodes);
+          expect(
+              farthest(
+                  pointsOfPath(shape.getOuterPath(Offset.zero & other),
+                      step: 2),
+                  pointsOf(outline, perCurve: 40)),
+              lessThan(0.15),
+              reason: '$shape in $other');
+        }
+      }
+    }
+  });
+
   test('the corners of a ContinuousRectangleBorder do not overlap', () {
     for (final (size, radius) in const [
       (Size(200, 60), BorderRadius.all(Radius.circular(50))),
@@ -628,12 +660,56 @@ void main() {
         (outline.reversed, -2 * pi)
       ]) {
         for (final start in const [0.0, 0.37]) {
-          final Samples(:angle) = Samples(Ruler(way), start, 120);
+          final Samples(:angle) = Samples(Ruler(way), start, 120, 120);
           for (int i = 0; i <= 120; i++) {
             expect(angle[120 + i] - angle[i], closeTo(turn, 1e-9),
                 reason: '$name, $i');
           }
         }
+      }
+    }
+  });
+
+  test('Samples of a part are the first ones of all', () {
+    for (final shape in sampleShapes().values) {
+      final ruler = Ruler(outlineOf(shape, size));
+      final all = Samples(ruler, 0.2, 120, 120);
+      final part = Samples(ruler, 0.2, 30, 120);
+      for (final (some, every) in [
+        (part.x, all.x),
+        (part.y, all.y),
+        (part.dx, all.dx),
+        (part.dy, all.dy),
+        (part.angle, all.angle),
+      ]) {
+        expect(some, every.take(30), reason: '$shape');
+      }
+    }
+  });
+
+  test('Walk finds the same places as a Ruler, wherever it was before', () {
+    final random = Random(5);
+    for (final MapEntry(key: name, value: shape) in {
+      ...sampleShapes(),
+      // Some of its segments don't have a length.
+      'sharp': const RectangleShapeBorder(),
+    }.entries) {
+      final outline = outlineOf(shape, size);
+      final ruler = Ruler(outline), walk = Walk(ruler);
+      final places = [
+        0.0, 1.0, 0.999, 0.0, -0.25, 7.5, //
+        for (int i = 0; i < 40; i++) random.nextDouble() * 4 - 2,
+        // All around, and back again.
+        for (int i = 0; i < 40; i++) i / 40,
+        for (int i = 40; i > 0; i--) i / 40,
+      ];
+      for (final share in places) {
+        walk.goTo(share);
+        final (segment, position) = ruler.locate(share - share.floor());
+        expect(walk.point, outline.pointAt(segment, position),
+            reason: '$name at $share');
+        expect(walk.direction, outline.directionAt(segment, position),
+            reason: '$name at $share');
       }
     }
   });

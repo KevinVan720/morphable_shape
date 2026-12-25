@@ -179,11 +179,38 @@ class ShapeOutline {
             size.height - (isWide ? 0 : inset));
         return _box(box,
             BorderRadius.all(Radius.elliptical(box.width / 2, box.height / 2)));
+      case StarBorder():
+        return _star(shape, size);
       default:
         final path = shape.getOuterPath(rect, textDirection: textDirection);
         return Outline.allFromPath(path).first;
     }
   }
+
+  /// The outline of a [StarBorder].
+  ///
+  /// It takes long to read one from a path. But it is the same in every size, only
+  /// stretched, and it doesn't depend on the border. So each star is only read
+  /// once, no matter how it moves or how many of them there are.
+  static Outline _star(StarBorder shape, Size size) {
+    const side = 512.0;
+    final star = shape.copyWith(side: BorderSide.none);
+    final outline = _stars.remove(star) ??
+        Outline.allFromPath(
+                star.getOuterPath(Offset.zero & const Size.square(side)))
+            .first;
+    _stars[star] = outline;
+    if (_stars.length > _maxStars) _stars.remove(_stars.keys.first);
+    double stretched(double length) =>
+        star.squash * length + (1 - star.squash) * size.shortestSide;
+    final width = stretched(size.width), height = stretched(size.height);
+    return outline.transform(width / side, height / side,
+        (size.width - width) / 2, (size.height - height) / 2);
+  }
+
+  /// The one that was not used for the longest time is the first one.
+  static final Map<StarBorder, Outline> _stars = {};
+  static const int _maxStars = 32;
 
   /// The outline of a [BeveledRectangleBorder].
   static Outline _beveledBox(RRect box) {

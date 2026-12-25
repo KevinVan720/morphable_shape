@@ -1,5 +1,6 @@
 import 'dart:math';
 
+import 'package:flutter/foundation.dart' show clampDouble;
 import 'package:flutter/painting.dart';
 import 'package:morphable_shape/src/dynamic_path/dynamic_path.dart';
 import 'package:morphable_shape/src/ui_data_classes/corner_style.dart';
@@ -38,8 +39,8 @@ RRect fitCorners(Rect box, BorderRadius radius) {
 
 extension OffsetInBox on Offset {
   /// The point of a box from [Offset.zero] to [size] that is closest to this one.
-  Offset clampTo(Size size) =>
-      Offset(dx.clamp(0, max(0, size.width)), dy.clamp(0, max(0, size.height)));
+  Offset clampTo(Size size) => Offset(clampDouble(dx, 0, max(0, size.width)),
+      clampDouble(dy, 0, max(0, size.height)));
 
   Offset round(int digits) {
     final factor = pow(10.0, digits).toDouble();
@@ -73,24 +74,24 @@ List<Offset> arcToCubics(Rect ellipse, double startAngle, double sweepAngle,
   if (splitTimes == null ? sweepAngle.abs() > pi / 4 : splitTimes > 0) {
     final half = sweepAngle / 2;
     final times = splitTimes == null ? null : splitTimes - 1;
-    return [
-      ...arcToCubics(ellipse, startAngle, half, splitTimes: times),
-      ...arcToCubics(ellipse, startAngle + half, half, splitTimes: times),
-    ];
+    return arcToCubics(ellipse, startAngle, half, splitTimes: times)
+      ..addAll(
+          arcToCubics(ellipse, startAngle + half, half, splitTimes: times));
   }
-  final Rect(:center, :width, :height) = ellipse;
-  Offset pointAt(double angle) =>
-      center + Offset(width / 2 * cos(angle), height / 2 * sin(angle));
-  Offset slopeAt(double angle) =>
-      Offset(-width / 2 * sin(angle), height / 2 * cos(angle));
+  final center = ellipse.center;
+  final width = ellipse.width / 2, height = ellipse.height / 2;
   final tangent = tan(sweepAngle / 2);
   final reach = sin(sweepAngle) * (sqrt(4 + 3 * tangent * tangent) - 1) / 3;
   final endAngle = startAngle + sweepAngle;
-  final start = pointAt(startAngle), end = pointAt(endAngle);
+  // Each of them is needed for a point and for its direction.
+  final cos1 = cos(startAngle), sin1 = sin(startAngle);
+  final cos2 = cos(endAngle), sin2 = sin(endAngle);
+  final start = center + Offset(width * cos1, height * sin1);
+  final end = center + Offset(width * cos2, height * sin2);
   return [
     start,
-    start + slopeAt(startAngle) * reach,
-    end - slopeAt(endAngle) * reach,
+    start + Offset(-width * sin1, height * cos1) * reach,
+    end - Offset(-width * sin2, height * cos2) * reach,
     end,
   ];
 }
