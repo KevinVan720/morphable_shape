@@ -3,6 +3,7 @@ import 'dart:math';
 import 'package:flutter/painting.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:morphable_shape/src/morph/outline.dart';
+import 'package:morphable_shape/src/morph/ruler.dart';
 import 'package:morphable_shape/src/morph/shape_outline.dart';
 
 /// The outline of a [shape] and its border, with its top left corner at the
@@ -106,6 +107,11 @@ bool crossesItself(List<Offset> points, {double tolerance = 0.01}) {
     }
   }
   return false;
+}
+
+extension PlaceOnOutline on Ruler {
+  /// The point at a [share] of the way around.
+  Offset at(double share) => (Walk(this)..goTo(share)).point;
 }
 
 extension OutlineStart on Outline {

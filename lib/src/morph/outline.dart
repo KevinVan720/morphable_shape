@@ -15,13 +15,13 @@ class Outline {
 
   /// The outline that follows the nodes of [path].
   factory Outline.fromDynamicPath(DynamicPath path) {
-    final builder = OutlineBuilder();
-    for (int i = 0; i < path.nodes.length; i++) {
-      final node = path.nodes[i];
-      final next = path.nodes[(i + 1) % path.nodes.length];
-      builder.add(node.position, node.next, next.prev, next.position);
+    final nodes = path.nodes, n = nodes.length;
+    final outline = Outline._(Float64List(n * 6), Uint8List(n));
+    for (int i = 0; i < n; i++) {
+      final node = nodes[i], next = nodes[i + 1 == n ? 0 : i + 1];
+      outline._set(i, node.position, node.next, next.prev, next.position);
     }
-    return builder.build();
+    return outline;
   }
 
   /// Reads the outlines of any [path], for shapes that are not from this
@@ -48,6 +48,35 @@ class Outline {
 
   /// 1 for each segment that is a line.
   final Uint8List _lines;
+
+  /// Writes a segment. It is a line if it has no control points, or if they are
+  /// on the way from its [start] to its [end].
+  void _set(int segment, Offset start, Offset? control1, Offset? control2,
+      Offset end) {
+    final way = end - start;
+    final isLine =
+        _isOnTheWay(start, way, control1) && _isOnTheWay(start, way, control2);
+    final first = isLine || control1 == null ? start + way / 3 : control1;
+    final second = isLine || control2 == null ? end - way / 3 : control2;
+    final i = segment * 6;
+    _points[i] = start.dx;
+    _points[i + 1] = start.dy;
+    _points[i + 2] = first.dx;
+    _points[i + 3] = first.dy;
+    _points[i + 4] = second.dx;
+    _points[i + 5] = second.dy;
+    _lines[segment] = isLine ? 1 : 0;
+  }
+
+  static bool _isOnTheWay(Offset start, Offset way, Offset? control) {
+    if (control == null) return true;
+    final x = control.dx - start.dx, y = control.dy - start.dy;
+    final along = x * way.dx + y * way.dy, across = x * way.dy - y * way.dx;
+    final whole = way.distanceSquared;
+    return across.abs() <= 1e-5 * whole &&
+        along >= -1e-9 &&
+        along <= whole + 1e-9;
+  }
 
   /// The number of segments.
   int get length => _lines.length;
@@ -86,19 +115,20 @@ class Outline {
       return _unit(
           _points[end] - _points[i], _points[end + 1] - _points[i + 1]);
     }
-    double slope(int k) {
-      final p0 = _points[i + k], p1 = _points[i + 2 + k];
-      final p2 = _points[i + 4 + k], p3 = _points[end + k];
-      final u = 1 - t;
-      return u * u * (p1 - p0) + 2 * u * t * (p2 - p1) + t * t * (p3 - p2);
-    }
-
-    final dx = slope(0), dy = slope(1);
+    final dx = _slope(i, end, t), dy = _slope(i + 1, end + 1, t);
     if (dx * dx + dy * dy > 1e-12) return _unit(dx, dy);
     // A control point is on the node.
     final way =
         pointAt(segment, min(1, t + 0.01)) - pointAt(segment, max(0, t - 0.01));
     return _unit(way.dx, way.dy);
+  }
+
+  /// How fast one coordinate changes at a point of a segment. [start] and [end]
+  /// say where that coordinate of its nodes is.
+  double _slope(int start, int end, double t) {
+    final p0 = _points[start], p1 = _points[start + 2];
+    final p2 = _points[start + 4], p3 = _points[end], u = 1 - t;
+    return u * u * (p1 - p0) + 2 * u * t * (p2 - p1) + t * t * (p3 - p2);
   }
 
   static Offset _unit(double dx, double dy) {
@@ -108,21 +138,21 @@ class Outline {
 
   /// The area inside, negative if the outline runs counterclockwise.
   double get signedArea {
-    double area = 0;
-    Offset last = Offset.zero;
+    if (length == 0) return 0;
+    double area = 0, lastX = 0, lastY = 0;
     for (int i = 0; i < length; i++) {
-      final steps = isLine(i) ? 1 : 4;
-      for (int k = 0; k < steps; k++) {
-        final point = pointAt(i, k / steps);
-        area += last.dx * point.dy - point.dx * last.dy;
-        last = point;
+      final k = i * 6, end = k + 6 == _points.length ? 0 : k + 6;
+      final steps = _lines[i] == 1 ? 1 : 4;
+      for (int step = 0; step < steps; step++) {
+        final x = step == 0 ? _points[k] : _coordinate(k, end, step);
+        final y =
+            step == 0 ? _points[k + 1] : _coordinate(k + 1, end + 1, step);
+        area += lastX * y - x * lastY;
+        lastX = x;
+        lastY = y;
       }
     }
-    if (length > 0) {
-      final first = pointAt(0, 0);
-      area += last.dx * first.dy - first.dx * last.dy;
-    }
-    return area / 2;
+    return (area + (lastX * _points[1] - _points[0] * lastY)) / 2;
   }
 
   /// The box around all nodes.
@@ -355,11 +385,11 @@ class Outline {
   /// Which nodes are smooth in all outlines between two outlines with the same
   /// number of segments: 1 for those that are smooth in both of them.
   static Uint8List smoothNodes(Outline begin, Outline end) {
-    final n = begin.length;
-    return Uint8List.fromList([
-      for (int i = 0; i < n; i++)
-        begin._isSmooth(i, end) && end._isSmooth(i, begin) ? 1 : 0,
-    ]);
+    final smooth = Uint8List(begin.length);
+    for (int i = 0; i < smooth.length; i++) {
+      if (begin._isSmooth(i, end) && end._isSmooth(i, begin)) smooth[i] = 1;
+    }
+    return smooth;
   }
 
   bool _isSmooth(int node, Outline other) {
@@ -389,14 +419,15 @@ class Outline {
   /// Whether a segment has no length.
   bool _isPoint(int segment) {
     final i = segment * 6, end = (i + 6) % _points.length;
-    for (final k in [i + 2, i + 4, end]) {
-      if ((_points[k] - _points[i]).abs() > 1e-6 ||
-          (_points[k + 1] - _points[i + 1]).abs() > 1e-6) {
-        return false;
-      }
-    }
-    return true;
+    return _areTogether(i, end) &&
+        _areTogether(i, i + 2) &&
+        _areTogether(i, i + 4);
   }
+
+  /// Whether two points are in the same place.
+  bool _areTogether(int a, int b) =>
+      (_points[a] - _points[b]).abs() <= 1e-6 &&
+      (_points[a + 1] - _points[b + 1]).abs() <= 1e-6;
 
   /// This outline as the nodes of a shape with the given [size].
   DynamicPath toDynamicPath(Size size) {
@@ -424,60 +455,111 @@ class Outline {
   /// The rounded box or the oval that this outline is, if it is one.
   ///
   /// Flutter draws these faster than other paths, above all if they are blurred.
-  late final RRect? rrect = () {
-    final box = nodeBounds;
-    if (length < 4 || box.shortestSide < 1) return null;
-    const tolerance = 0.05;
-    // How far a point is away from the sides that meet in each of the corners.
-    List<Offset> toCorners(Offset point) {
-      final from = point - box.topLeft, to = box.bottomRight - point;
-      return [from, Offset(to.dx, from.dy), to, Offset(from.dx, to.dy)];
-    }
+  late final RRect? rrect = _findRRect();
 
-    // The nodes on the sides show how large the corners are.
-    final radii = List.filled(4, const Radius.circular(double.infinity));
-    for (int i = 0; i < length; i++) {
-      for (final (corner, way) in toCorners(pointAt(i, 0)).indexed) {
-        final Radius(:x, :y) = radii[corner];
-        radii[corner] = Radius.elliptical(
-            way.dy < tolerance ? min(x, way.dx) : x,
-            way.dx < tolerance ? min(y, way.dy) : y);
+  /// Most outlines are not one, so this finds that out as early as possible. It
+  /// uses numbers instead of offsets, because a morph needs it in every frame.
+  RRect? _findRRect() {
+    final p = _points;
+    if (length < 4) return null;
+    final Rect(:left, :top, :right, :bottom) = nodeBounds;
+    if (right - left < 1 || bottom - top < 1) return null;
+    // The nodes on the sides show how large the corners are, from the top left
+    // one on clockwise.
+    double x1 = double.infinity, y1 = double.infinity;
+    double x2 = double.infinity, y2 = double.infinity;
+    double x3 = double.infinity, y3 = double.infinity;
+    double x4 = double.infinity, y4 = double.infinity;
+    for (int i = 0; i < p.length; i += 6) {
+      final toLeft = p[i] - left, toTop = p[i + 1] - top;
+      final toRight = right - p[i], toBottom = bottom - p[i + 1];
+      if (toTop < _nearby) {
+        if (toLeft < x1) x1 = toLeft;
+        if (toRight < x2) x2 = toRight;
+      }
+      if (toRight < _nearby) {
+        if (toTop < y2) y2 = toTop;
+        if (toBottom < y3) y3 = toBottom;
+      }
+      if (toBottom < _nearby) {
+        if (toRight < x3) x3 = toRight;
+        if (toLeft < x4) x4 = toLeft;
+      }
+      if (toLeft < _nearby) {
+        if (toBottom < y4) y4 = toBottom;
+        if (toTop < y1) y1 = toTop;
       }
     }
-    bool isOnEdge(Offset point) {
-      double nearest = double.infinity;
-      for (final (corner, way) in toCorners(point).indexed) {
-        final Radius(:x, :y) = radii[corner];
-        if (way.dx < x && way.dy < y) {
-          final distance = Offset(1 - way.dx / x, 1 - way.dy / y).distance;
-          // A curve isn't exactly as round as an ellipse.
-          return (distance - 1).abs() * min(x, y) <
-              tolerance + min(x, y) / 2000;
+    final box = RRect.fromLTRBAndCorners(left, top, right, bottom,
+        topLeft: Radius.elliptical(x1, y1),
+        topRight: Radius.elliptical(x2, y2),
+        bottomRight: Radius.elliptical(x3, y3),
+        bottomLeft: Radius.elliptical(x4, y4));
+    for (int i = 0; i < p.length; i += 6) {
+      if (!_isOnEdgeOf(box, p[i], p[i + 1])) return null;
+    }
+    for (int i = 0; i < length; i++) {
+      final k = i * 6, end = k + 6 == p.length ? 0 : k + 6;
+      final isLine = _lines[i] == 1;
+      for (int part = isLine ? 2 : 1; part < 4; part += isLine ? 2 : 1) {
+        if (!_isOnEdgeOf(box, _coordinate(k, end, part),
+            _coordinate(k + 1, end + 1, part))) {
+          return null;
         }
-        nearest = min(nearest, min(way.dx, way.dy));
-      }
-      return nearest < tolerance;
-    }
-
-    for (int i = 0; i < length; i++) {
-      for (final t
-          in isLine(i) ? const [0.0, 0.5] : const [0.0, 0.25, 0.5, 0.75]) {
-        if (!isOnEdge(pointAt(i, t))) return null;
       }
     }
     // Whether it goes around once, and clockwise. The area is not exact.
-    double area = box.width * box.height;
-    for (final Radius(:x, :y) in radii) {
-      area -= x * y * (1 - pi / 4);
+    final corners = x1 * y1 + x2 * y2 + x3 * y3 + x4 * y4;
+    final area = (right - left) * (bottom - top) - corners * (1 - pi / 4);
+    return (signedArea / area - 1).abs() > 0.05 ? null : box;
+  }
+
+  /// How many pixels a point can be away from where it should be.
+  static const _nearby = 0.05;
+
+  /// Whether a point is on the edge of a [box].
+  static bool _isOnEdgeOf(RRect box, double x, double y) {
+    final toLeft = x - box.left, toTop = y - box.top;
+    final toRight = box.right - x, toBottom = box.bottom - y;
+    if (toLeft < box.tlRadiusX && toTop < box.tlRadiusY) {
+      return _isOnArc(toLeft, toTop, box.tlRadiusX, box.tlRadiusY);
     }
-    if ((signedArea / area - 1).abs() > 0.05) return null;
-    final [topLeft, topRight, bottomRight, bottomLeft] = radii;
-    return RRect.fromRectAndCorners(box,
-        topLeft: topLeft,
-        topRight: topRight,
-        bottomRight: bottomRight,
-        bottomLeft: bottomLeft);
-  }();
+    if (toRight < box.trRadiusX && toTop < box.trRadiusY) {
+      return _isOnArc(toRight, toTop, box.trRadiusX, box.trRadiusY);
+    }
+    if (toRight < box.brRadiusX && toBottom < box.brRadiusY) {
+      return _isOnArc(toRight, toBottom, box.brRadiusX, box.brRadiusY);
+    }
+    if (toLeft < box.blRadiusX && toBottom < box.blRadiusY) {
+      return _isOnArc(toLeft, toBottom, box.blRadiusX, box.blRadiusY);
+    }
+    return toLeft < _nearby ||
+        toTop < _nearby ||
+        toRight < _nearby ||
+        toBottom < _nearby;
+  }
+
+  /// Whether a point is on a round corner that is [width] wide and [height] high.
+  /// It is [x] and [y] away from the sides that meet there.
+  static bool _isOnArc(double x, double y, double width, double height) {
+    final dx = 1 - x / width, dy = 1 - y / height;
+    final radius = min(width, height);
+    // A curve isn't exactly as round as an ellipse.
+    return (sqrt(dx * dx + dy * dy) - 1).abs() * radius <
+        _nearby + radius / 2000;
+  }
+
+  /// One coordinate of a point of a segment, after one, two or three quarters of
+  /// it. [start] and [end] say where that coordinate of its nodes is.
+  double _coordinate(int start, int end, int quarters) {
+    final p = _points;
+    final a = p[start], b = p[start + 2], c = p[start + 4], d = p[end];
+    return switch (quarters) {
+      1 => 0.421875 * a + 0.421875 * b + 0.140625 * c + 0.015625 * d,
+      2 => 0.125 * a + 0.375 * b + 0.375 * c + 0.125 * d,
+      _ => 0.015625 * a + 0.140625 * b + 0.421875 * c + 0.421875 * d,
+    };
+  }
 
   /// This outline as a path that starts where the outline does.
   Path toPathFromStart([Offset offset = Offset.zero]) =>
@@ -574,41 +656,20 @@ class OutlinePen {
 
 /// Collects the segments of an [Outline].
 class OutlineBuilder {
-  final List<Offset> _points = [];
-  final List<bool> _lines = [];
+  final List<(Offset, Offset?, Offset?, Offset)> _segments = [];
 
   /// Adds a segment. It is a line if it has no control points, or if they are on
   /// the way from [start] to [end].
-  void add(Offset start, Offset? control1, Offset? control2, Offset end) {
-    final way = end - start;
-    bool isOnTheWay(Offset? control) {
-      if (control == null) return true;
-      final to = control - start;
-      final along = to.dx * way.dx + to.dy * way.dy;
-      final across = to.dx * way.dy - to.dy * way.dx;
-      return across.abs() <= 1e-5 * way.distanceSquared &&
-          along >= -1e-9 &&
-          along <= way.distanceSquared + 1e-9;
-    }
-
-    final isLine = isOnTheWay(control1) && isOnTheWay(control2);
-    _points
-      ..add(start)
-      ..add(isLine || control1 == null ? start + way / 3 : control1)
-      ..add(isLine || control2 == null ? end - way / 3 : control2);
-    _lines.add(isLine);
-  }
+  void add(Offset start, Offset? control1, Offset? control2, Offset end) =>
+      _segments.add((start, control1, control2, end));
 
   Outline build() {
-    final points = Float64List(_points.length * 2);
-    for (int i = 0; i < _points.length; i++) {
-      points[i * 2] = _points[i].dx;
-      points[i * 2 + 1] = _points[i].dy;
+    final n = _segments.length;
+    final outline = Outline._(Float64List(n * 6), Uint8List(n));
+    for (int i = 0; i < n; i++) {
+      final (start, control1, control2, end) = _segments[i];
+      outline._set(i, start, control1, control2, end);
     }
-    final lines = Uint8List(_lines.length);
-    for (int i = 0; i < lines.length; i++) {
-      lines[i] = _lines[i] ? 1 : 0;
-    }
-    return Outline._(points, lines);
+    return outline;
   }
 }

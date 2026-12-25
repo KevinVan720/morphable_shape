@@ -53,6 +53,39 @@ Path _hexagon(Rect rect) => Path()
       Offset(rect.left + x * rect.width, rect.top + y * rect.height),
   ], true);
 
+/// A shape that is smaller if it has a border.
+class _InsetShape extends MorphableShapeBorder {
+  const _InsetShape({super.side});
+
+  @override
+  DynamicPath generateOuterDynamicPath(Rect rect,
+      {TextDirection? textDirection}) {
+    final box = rect.deflate(side.width);
+    return DynamicPath(size: rect.size, nodes: [
+      for (final corner in [
+        box.topLeft,
+        box.topRight,
+        box.bottomRight,
+        box.bottomLeft
+      ])
+        DynamicNode(position: corner),
+    ]);
+  }
+
+  @override
+  _InsetShape copyWith({BorderSide? side}) =>
+      _InsetShape(side: side ?? this.side);
+
+  @override
+  Map<String, dynamic> toJson() => {};
+
+  @override
+  bool operator ==(Object other) => other is _InsetShape && other.side == side;
+
+  @override
+  int get hashCode => side.hashCode;
+}
+
 /// Not from this package either, and it can be changed after it was drawn.
 // ignore: must_be_immutable
 class _ChangingShape extends UnknownShape {
@@ -633,6 +666,52 @@ void main() {
         }
       }
       expect(MorphOutlines.cacheLength, lessThanOrEqualTo(64));
+    });
+
+    test('is shared by everything that is at the same place', () {
+      // A constant would keep its outline from another test.
+      final morph =
+          MorphShapeBorder.lerp(star, circle, 0.4) as MorphShapeBorder;
+      final outline = outlineOf(morph, size);
+      // Another widget, and a border that is drawn on its own.
+      expect(outlineOf(MorphShapeBorder.lerp(star, circle, 0.4), size),
+          same(outline));
+      expect(
+          outlineOf(morph.copyWith(side: gradientBorder), size), same(outline));
+      expect(outlineOf(MorphShapeBorder.lerp(star, circle, 0.41), size),
+          isNot(same(outline)));
+      expect(outlineOf(MorphShapeBorder.lerp(star, circle, 0.4), size / 2),
+          isNot(same(outline)));
+    });
+
+    test('is the outline of a shape that only gets another border', () {
+      const side = DynamicBorderSide(color: Color(0xFF00AA00), width: 3);
+      ShapeOutline withSide(ShapeBorder shape, BorderSide side) =>
+          shapeOutlineOf(
+              MorphShapeBorder(begin: shape, end: shape, t: 0)
+                  .copyWith(side: side),
+              size);
+      for (final MapEntry(key: name, value: shape) in {
+        ...sampleShapes(),
+        'box': box,
+        'StarBorder': const StarBorder(),
+        'unknown': UnknownShape(_hexagon),
+      }.entries) {
+        final ShapeOutline(outer: own, :others) = shapeOutlineOf(shape, size);
+        final around = withSide(shape, side);
+        if (shape is! UnknownShape) expect(around.outer, same(own));
+        expect(distanceBetween(around.outer, own), 0, reason: name);
+        expect(around.others, hasLength(others.length), reason: name);
+        expect(around.side, side, reason: name);
+        // This one doesn't start at the first node.
+        final part = withSide(shape, side.copyWith(shiftFraction: 0.25));
+        expect(distanceBetween(part.outer, own), 0, reason: name);
+        expect(part.side.shiftFraction, 0.25, reason: name);
+      }
+      // Nobody else knows what this one looks like with a border.
+      final inset = withSide(const _InsetShape(), side);
+      expect(inset.outer.nodeBounds, (Offset.zero & size).deflate(3));
+      expect(inset.side, side);
     });
 
     test('is used on the way back as well', () {

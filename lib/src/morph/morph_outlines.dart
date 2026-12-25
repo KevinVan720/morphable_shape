@@ -10,6 +10,7 @@ import 'package:morphable_shape/src/morph/outline.dart';
 import 'package:morphable_shape/src/morph/outline_match.dart';
 import 'package:morphable_shape/src/morph/ruler.dart';
 import 'package:morphable_shape/src/morph/shape_outline.dart';
+import 'package:morphable_shape/src/morphable_shape_border.dart';
 import 'package:morphable_shape/src/shape_borders/morph.dart';
 import 'package:morphable_shape/src/ui_data_classes/dynamic_border_side.dart';
 import 'package:morphable_shape/src/utils/lerp_color.dart';
@@ -162,13 +163,33 @@ class MorphOutlines {
   static ShapeOutline of(
       MorphShapeBorder shape, Size size, TextDirection? textDirection) {
     final MorphShapeBorder(:begin, :end, :t) = shape;
-    final key = _Shapes(begin, end, textDirection);
+    final ownSide = ownSideOf(shape);
+    if (identical(begin, end) && ownSide != null) {
+      final still = _withSide(begin, ownSide, size, textDirection);
+      if (still != null) return still;
+    }
+    final key = _Shapes.of(begin, end, textDirection);
     final morph = _cache.remove(key) ?? _Morph(key);
     _cache[key] = morph..lastUse = ++_uses;
     _forgetOld();
+    final first = morph.shapes.begin;
     return morph
         .outlinesIn(size, goal: end)
-        ._at(morph.shapes.begin == begin ? t : 1 - t, ownSideOf(shape));
+        ._at(identical(first, begin) || first == begin ? t : 1 - t, ownSide);
+  }
+
+  /// A [shape] that only gets another [side], which can change in every frame.
+  static ShapeOutline? _withSide(ShapeBorder shape, BorderSide side, Size size,
+      TextDirection? textDirection) {
+    final ownSide = DynamicBorderSide.fromBorderSide(side);
+    if (!ownSide.isWhole) return null;
+    // Nobody knows whether its outline depends on the side.
+    if (shape is MorphableShapeBorder && !isKnownShape(shape)) {
+      return ShapeOutline.of(shape.copyWith(side: side), size, textDirection);
+    }
+    final ShapeOutline(:outer, :others) =
+        ShapeOutline.of(shape, size, textDirection);
+    return ShapeOutline(outer, others: others, side: ownSide);
   }
 
   /// The morph that was not used for the longest time is the first one.
@@ -183,11 +204,10 @@ class MorphOutlines {
   /// are many of them, as each frame would have to start all over otherwise.
   static void _forgetOld() {
     while (_cache.length > _usualMorphs) {
-      final (key, morph) = (_cache.keys.first, _cache.values.first);
+      final MapEntry(:key, value: morph) = _cache.entries.first;
       final isOver = _uses - morph.lastUse > 16 * _cache.length;
       if (!isOver && _cache.length <= _maxMorphs) return;
-      // A shape that was changed can't be found any more.
-      if (_cache.remove(key) == null) return _cache.clear();
+      _cache.remove(key);
     }
   }
 
@@ -209,25 +229,50 @@ class _Morphing {
 
   int get length => begin.length;
 
-  Outline at(double t) => Outline.lerp(begin, end, t, _smooth);
+  /// The outline at the last place it was needed. Widgets that morph together
+  /// share it, and so do a shape and its border if they are drawn on their own.
+  Outline? _last;
+  double _lastT = 0;
+
+  Outline at(double t) {
+    if (_last case final last? when _lastT == t) return last;
+    _lastT = t;
+    return _last = Outline.lerp(begin, end, t, _smooth);
+  }
 }
 
 /// Two shapes, no matter which one comes first: the way back is the same.
 class _Shapes {
-  const _Shapes(this.begin, this.end, this.textDirection);
+  _Shapes(this.begin, this.end, this.textDirection);
+
+  /// The same object as in the last frame, if a widget still has the same shapes.
+  ///
+  /// It takes long to compare shapes, and to get their hash codes.
+  factory _Shapes.of(
+      ShapeBorder begin, ShapeBorder end, TextDirection? textDirection) {
+    final last = _last[end];
+    return last != null &&
+            identical(last.begin, begin) &&
+            last.textDirection == textDirection
+        ? last
+        : _last[end] = _Shapes(begin, end, textDirection);
+  }
+
+  static final Expando<_Shapes> _last = Expando();
 
   final ShapeBorder begin, end;
   final TextDirection? textDirection;
 
   @override
   bool operator ==(Object other) =>
+      identical(this, other) ||
       other is _Shapes &&
-      other.textDirection == textDirection &&
-      (other.begin == begin && other.end == end ||
-          other.begin == end && other.end == begin);
+          other.textDirection == textDirection &&
+          (other.begin == begin && other.end == end ||
+              other.begin == end && other.end == begin);
 
   @override
-  int get hashCode =>
+  late final int hashCode =
       Object.hash(Object.hashAllUnordered([begin, end]), textDirection);
 }
 
@@ -243,25 +288,36 @@ class _Morph {
 
   static const int _maxMatches = 8;
 
+  /// A hot reload can change shapes that are not known.
+  bool get _canKeep =>
+      !kDebugMode || isKnownShape(shapes.begin) && isKnownShape(shapes.end);
+
   /// The outlines in a [size], for a widget whose shape turns into [goal].
   ///
   /// The object of its [goal] says which widget it is. So it keeps its match, even
   /// while another one with the same two shapes is just as large. Only widgets
   /// that share this object, such as a constant, are told apart by their size.
   MorphOutlines outlinesIn(Size size, {required ShapeBorder goal}) {
-    final own = [
-      for (final match in _matches)
-        if (match.goals[goal] != null) match,
-    ];
-    // A hot reload can change shapes that are not known.
-    if (!kDebugMode || isKnownShape(shapes.begin) && isKnownShape(shapes.end)) {
-      for (final match in own.isEmpty ? _matches : own) {
+    // In most frames, only the place on the way is new.
+    bool isNew = true;
+    for (final match in _matches) {
+      if (match.goals[goal] == null) continue;
+      isNew = false;
+      final outlines = _canKeep ? match.find(size) : null;
+      if (outlines != null) return outlines;
+    }
+    if (isNew && _canKeep) {
+      for (final match in _matches) {
         final outlines = match.find(size);
         if (outlines == null) continue;
         match.goals[goal] = true;
         return outlines;
       }
     }
+    final own = [
+      for (final match in _matches)
+        if (match.goals[goal] != null) match,
+    ];
     final begin = ShapeOutline.of(shapes.begin, size, shapes.textDirection);
     final end = ShapeOutline.of(shapes.end, size, shapes.textDirection);
     final match = _nearest(own, size, begin, end) ??
@@ -314,6 +370,7 @@ class _SizedMatch {
   static const int _maxSizes = 12;
 
   MorphOutlines? find(Size size) {
+    if (_recent.last case final last when last.size == size) return last;
     for (int i = 0; i < _recent.length; i++) {
       if (_recent[i].size != size) continue;
       final outlines = _recent.removeAt(i);

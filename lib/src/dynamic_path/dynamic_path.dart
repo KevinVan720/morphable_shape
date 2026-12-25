@@ -57,13 +57,13 @@ class DynamicPath {
           _moveTo(node, node.position.clampTo(size));
         }
       }
+      bool isOutside(Offset? control) =>
+          control != null && !box.contains(control);
       for (int i = 0; i < 20; i++) {
-        final outside = nodes.indexWhere((node) => [node.prev, node.next]
-            .nonNulls
-            .any((point) => !box.contains(point)));
+        final outside = nodes
+            .indexWhere((node) => isOutside(node.prev) || isOutside(node.next));
         if (outside == -1) break;
-        final prev = nodes[outside].prev;
-        _split(prev != null && !box.contains(prev)
+        _split(isOutside(nodes[outside].prev)
             ? (outside - 1) % nodes.length
             : outside);
       }

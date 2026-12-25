@@ -1,3 +1,10 @@
+## [3.0.3] - 12.25.2026
+
+- Morphs need about half as much time. This is about finding out how two shapes fit together, and about every frame on the way.
+- Several widgets that morph between the same two shapes at the same time share more of the work, and so do a shape and its border.
+- A shape that only gets another `side`, for example a new color, is much faster in a `MorphShapeBorder`.
+- A `StarBorder` that is resized, or that is used several times, is only read once.
+
 ## [3.0.2] - 12.24.2026
 
 - Colors count as much as they can be seen, as in CSS. A white border or shadow that appears from `Colors.transparent` is no longer gray on the way.
